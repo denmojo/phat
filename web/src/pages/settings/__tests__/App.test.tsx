@@ -137,3 +137,31 @@ test('a redacted password clears on focus and comes back if left empty', async (
   act(() => pw.blur());
   expect(pw.value).toBe('[REDACTED]');
 });
+
+test('About sits at the foot of the page, opens the box with the running version, and Escape returns focus to it', async () => {
+  mock(api.status).mockResolvedValue({ version: '0.1.8' });
+  const { container } = render(<App />);
+  await screen.findByLabelText(/Callsign/);
+  const about = screen.getByRole('button', { name: 'About' });
+  expect(container.querySelector('.st-page')!.lastElementChild).toBe(container.querySelector('.st-foot'));
+  expect(container.querySelector('.st-foot')).toContainElement(about);
+  act(() => about.focus());
+  fireEvent.click(about);
+  const dlg = await screen.findByRole('dialog', { name: 'About Phat' });
+  expect(await within(dlg).findByText('Version 0.1.8')).toBeInTheDocument();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'About Phat' })).toBeNull());
+  expect(document.activeElement).toBe(about);
+});
+
+test('the About box closes with its Close button and gives focus back to About', async () => {
+  render(<App />);
+  await screen.findByLabelText(/Callsign/);
+  const about = screen.getByRole('button', { name: 'About' });
+  act(() => about.focus());
+  fireEvent.click(about);
+  const dlg = await screen.findByRole('dialog', { name: 'About Phat' });
+  fireEvent.click(within(dlg).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'About Phat' })).toBeNull());
+  expect(document.activeElement).toBe(about);
+});

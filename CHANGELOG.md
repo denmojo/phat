@@ -6,6 +6,13 @@ notice or needs to act on. Longer notes for each version are on the
 [Pat](https://github.com/la5nta/pat); Pat's own history is in
 `debian/changelog`.
 
+## Unreleased
+
+- Added: an About button at the foot of Settings. It opens a box that says
+  what Phat is and which version is running, with links to that version's
+  release notes, to all releases, to the source, the issue tracker, the
+  changelog and the license. The version comes from the running server.
+
 ## 0.1.7 (2026-11-18)
 
 A security release. By default Phat's web port answers only on the machine it

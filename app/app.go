@@ -410,6 +410,7 @@ func (a *App) GetStatus() types.Status {
 		Connected:       a.exchangeConn != nil,
 		HTTPClients:     a.websocketHub.ClientAddrs(),
 		ConfigHash:      configHash(a.config),
+		Version:         buildinfo.Version,
 	}
 
 	if a.exchangeConn != nil {

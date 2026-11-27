@@ -8,6 +8,8 @@ type Status struct {
 	RemoteAddr      string   `json:"remote_addr"`
 	HTTPClients     []string `json:"http_clients"`
 	ConfigHash      string   `json:"config_hash"`
+	// Version is the Phat release the server is running.
+	Version string `json:"version"`
 }
 
 // Progress represents a progress report as sent to the Web GUI

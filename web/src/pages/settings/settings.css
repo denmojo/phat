@@ -100,6 +100,8 @@
 .st-savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4);
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
 
+.st-foot { display: flex; justify-content: center; padding: var(--space-2) var(--space-5) var(--space-6); }
+
 .st-account { gap: var(--space-3); }
 .st-steps { display: flex; gap: var(--space-2); list-style: none; margin: 0 0 var(--space-2); padding: 0; flex-wrap: wrap; }
 .st-steps li { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--text-faint); }

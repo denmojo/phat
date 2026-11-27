@@ -15,7 +15,7 @@ export interface Message extends Omit<Row, 'From' | 'To' | 'Cc' | 'Attachments'>
   Files: { Name: string; Size: number }[] | null;
 }
 export interface Status {
-  active_listeners: string[]; connected: boolean; dialing: boolean; remote_addr: string; http_clients: string[]; config_hash: string;
+  active_listeners: string[]; connected: boolean; dialing: boolean; remote_addr: string; http_clients: string[]; config_hash: string; version?: string;
 }
 export interface Progress {
   bytes_transferred: number; bytes_total: number; mid: string; subject: string; receiving: boolean; sending: boolean; done: boolean;

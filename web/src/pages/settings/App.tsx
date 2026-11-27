@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import { ArrowLeft, LoaderCircle, Save } from 'lucide-preact';
+import { ArrowLeft, Info, LoaderCircle, Save } from 'lucide-preact';
 import * as api from '../../lib/api';
 import type { Config } from '../../lib/types';
+import { AboutDialog } from '../../ui/AboutDialog';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
 import { REDACTED, fromConfig, toConfig, type FormState } from './configForm';
@@ -42,6 +43,7 @@ export function App() {
   const [restart, setRestart] = useState(false);
   const [account, setAccount] = useState<Account>('idle');
   const [creating, setCreating] = useState(false);
+  const [about, setAbout] = useState(false);
   const checkSeq = useRef(0);
 
   const checkAccount = useCallback(async (call: string) => {
@@ -91,6 +93,7 @@ export function App() {
 
   const closeRestart = useCallback(() => setRestart(false), []);
   const closeCreate = useCallback(() => setCreating(false), []);
+  const closeAbout = useCallback(() => setAbout(false), []);
 
   if (!s || !original) {
     return (
@@ -149,6 +152,10 @@ export function App() {
           </div>
         </form>
       </div>
+      <footer class="st-foot">
+        <Button onClick={() => setAbout(true)}><Info /><span>About</span></Button>
+      </footer>
+      <AboutDialog open={about} onClose={closeAbout} />
       <RestartDialog open={restart} onClose={closeRestart} />
       <CreateAccount open={creating} callsign={s.mycall} onClose={closeCreate}
         onCreated={(pw) => { edit((d) => { d.password = pw; }); setAccount('created'); }} />
