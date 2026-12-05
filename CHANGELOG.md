@@ -12,6 +12,15 @@ notice or needs to act on. Longer notes for each version are on the
   what Phat is and which version is running, with links to that version's
   release notes, to all releases, to the source, the issue tracker, the
   changelog and the license. The version comes from the running server.
+- Added: Settings, Schedule builds a job in plain words. Pick when it runs
+  (every 15 or 30 minutes, hourly, every few hours, daily, or chosen days at
+  a time) and how it connects (telnet, AX.25, VARA, ARDOP, PACTOR, or a saved
+  connection), and the page shows what will run and the next three times.
+  The raw cron and command boxes are still there under Custom, and existing
+  jobs save back unchanged.
+- Fixed: the Schedule hint suggested `@every 1h`, which the scheduler never
+  accepted and skipped. Custom now flags a schedule the scheduler would skip,
+  and two jobs on the same schedule, before saving.
 
 ## 0.1.7 (2026-11-18)
 

@@ -3,12 +3,16 @@
 // was loaded from, so fields the page does not show survive a save.
 import type { Config } from '../../lib/types';
 import type { Appearance } from '../../ui/theme';
+import { type Builder, builderFor } from './schedule';
 
 export const REDACTED = '[REDACTED]';
 
 export type AliasRow = { name: string; url: string };
 export type RigRow = { name: string; network: string; address: string; vfo: string };
-export type ScheduleRow = { expr: string; cmd: string };
+// builder is set while the row is edited in the schedule builder; the save
+// writes expr and cmd either way. stash holds a Custom job the builder could
+// not read, so switching back to Custom restores it.
+export type ScheduleRow = { expr: string; cmd: string; builder: Builder | null; stash?: { expr: string; cmd: string } };
 
 export type FormState = {
   mycall: string;
@@ -48,6 +52,7 @@ export function fromConfig(config: Config): FormState {
   const c = config as Raw;
   const bw = c.ardop?.arq_bandwidth;
   const appearance = c.ui?.appearance;
+  const aliasNames = Object.keys(c.connect_aliases ?? {});
   return {
     mycall: c.mycall ?? '',
     locator: c.locator ?? '',
@@ -82,7 +87,7 @@ export function fromConfig(config: Config): FormState {
     agwpe: { addr: c.agwpe?.addr ?? '', radioPort: str(c.agwpe?.radio_port) },
     serialTnc: { path: c['serial-tnc']?.path ?? '', baud: str(c['serial-tnc']?.serial_baud), type: c['serial-tnc']?.type ?? '', hbaud: str(c['serial-tnc']?.hbaud) },
     gpsd: { addr: c.gpsd?.addr ?? '', updateLocator: !!c.gpsd?.update_locator, allowForms: !!c.gpsd?.allow_forms, useServerTime: !!c.gpsd?.use_server_time },
-    schedule: Object.entries(c.schedule ?? {}).map(([expr, cmd]) => ({ expr, cmd: cmd as string })),
+    schedule: Object.entries(c.schedule ?? {}).map(([expr, cmd]) => ({ expr, cmd: cmd as string, builder: builderFor(expr, cmd as string, aliasNames) })),
     appearance: appearance === 'light' || appearance === 'dark' ? appearance : 'system',
   };
 }

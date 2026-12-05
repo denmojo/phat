@@ -65,7 +65,7 @@ test('edits map back to their config fields', () => {
   s.varahf.bandwidth = '500';
   s.aliases.push({ name: 'eoc', url: 'ardop:///EOC-1' }, { name: '', url: 'dropped' });
   s.rigs.push({ name: 'ic7300', network: 'tcp', address: 'localhost:4532', vfo: 'B' }, { name: 'noaddr', network: 'tcp', address: '', vfo: '' });
-  s.schedule.push({ expr: '@every 30m', cmd: 'connect telnet' });
+  s.schedule.push({ expr: '@30minutes', cmd: 'connect telnet', builder: null });
   s.listen = ['telnet', 'varahf'];
   s.aux = ['N0CALL-1'];
   s.appearance = 'light';
@@ -76,10 +76,22 @@ test('edits map back to their config fields', () => {
   expect(c.varahf.bandwidth).toBe(500);
   expect(c.connect_aliases).toEqual({ telnet: 'telnet://{mycall}:CMSTelnet@cms.winlink.org:8772/wl2k', eoc: 'ardop:///EOC-1' });
   expect(c.hamlib_rigs).toEqual({ ic7300: { network: 'tcp', address: 'localhost:4532', VFO: 'B' } });
-  expect(c.schedule).toEqual({ '@every 30m': 'connect telnet' });
+  expect(c.schedule).toEqual({ '@30minutes': 'connect telnet' });
   expect(c.listen).toEqual(['telnet', 'varahf']);
   expect(c.auxiliary_addresses).toEqual(['N0CALL-1']);
   expect(c.ui).toEqual({ appearance: 'light' });
+});
+
+test('a scheduled job opens in the builder only when the builder can write it back unchanged', () => {
+  const c = { ...full(), schedule: { '@every 1h': 'connect telnet', '0 * * * *': 'connect eoc', '30 6 * * 1,3,5': 'connect ardop:///LA3F?freq=3594' } };
+  const s = fromConfig(c);
+  expect(s.schedule).toEqual([
+    { expr: '@every 1h', cmd: 'connect telnet', builder: null },
+    { expr: '0 * * * *', cmd: 'connect eoc', builder: { interval: { kind: 'hourly' }, action: { kind: 'alias', alias: 'eoc' } } },
+    { expr: '30 6 * * 1,3,5', cmd: 'connect ardop:///LA3F?freq=3594', builder: {
+      interval: { kind: 'weekdays', days: [1, 3, 5], time: '06:30' }, action: { kind: 'mode', mode: 'ardop', gateway: 'LA3F', freq: '3594', axport: '' } } },
+  ]);
+  expect(toConfig(c, s)).toEqual(c);
 });
 
 test('beacon intervals under 10 seconds are raised to 10', () => {

@@ -6,6 +6,7 @@ import { AboutDialog } from '../../ui/AboutDialog';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
 import { REDACTED, fromConfig, toConfig, type FormState } from './configForm';
+import { scheduleErrors } from './schedule';
 import { Aliases } from './sections/Aliases';
 import { CreateAccount } from './sections/CreateAccount';
 import { type Account, General } from './sections/General';
@@ -27,7 +28,7 @@ function validate(s: FormState): Record<string, string> {
   if (!s.locator.trim()) e.locator = 'Enter your grid locator.';
   const via = s.connectVia.trim();
   if (via && !/^https?:\/\/[^/\s]+/.test(via)) e.connectVia = 'Use an address like http://localhost:8080.';
-  return e;
+  return { ...e, ...scheduleErrors(s.schedule) };
 }
 
 // App is the settings page: it loads config.json into the form, saves the
@@ -110,7 +111,8 @@ export function App() {
     setErrors(e);
     if (Object.keys(e).length) {
       setMessage({ ok: false, text: 'Fix the marked fields first.' });
-      document.getElementById('general')?.scrollIntoView({ block: 'start' });
+      const where = Object.keys(e).every((k) => k.startsWith('schedule-')) ? 'schedule' : 'general';
+      document.getElementById(where)?.scrollIntoView({ block: 'start' });
       return;
     }
     const next = toConfig(original, s);

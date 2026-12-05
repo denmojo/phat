@@ -37,7 +37,7 @@ type FieldProps = {
   value: string;
   onInput: (v: string) => void;
   hint?: ComponentChildren;
-  type?: 'text' | 'number' | 'password';
+  type?: 'text' | 'number' | 'password' | 'time';
   placeholder?: string;
   required?: boolean;
   error?: string;
