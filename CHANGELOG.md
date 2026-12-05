@@ -6,7 +6,7 @@ notice or needs to act on. Longer notes for each version are on the
 [Pat](https://github.com/la5nta/pat); Pat's own history is in
 `debian/changelog`.
 
-## Unreleased
+## 0.1.8 (2026-12-05)
 
 - Added: an About button at the foot of Settings. It opens a box that says
   what Phat is and which version is running, with links to that version's
