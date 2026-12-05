@@ -21,6 +21,8 @@ notice or needs to act on. Longer notes for each version are on the
 - Fixed: the Schedule hint suggested `@every 1h`, which the scheduler never
   accepted and skipped. Custom now flags a schedule the scheduler would skip,
   and two jobs on the same schedule, before saving.
+- Changed: the WebSocket library moves to a gorilla/websocket commit that
+  fixes GO-2026-6278, a weak random source for the WebSocket mask key.
 
 ## 0.1.7 (2026-11-18)
 
