@@ -6,7 +6,7 @@ notice or needs to act on. Longer notes for each version are on the
 [Pat](https://github.com/la5nta/pat); Pat's own history is in
 `debian/changelog`.
 
-## Unreleased
+## 0.1.9 (2026-12-11)
 
 - Changed: golang.org/x/net moves to v0.65.0, which fixes GO-2026-7051 and
   GO-2026-7052. Phat does not use either affected package from that module.
