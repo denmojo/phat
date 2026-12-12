@@ -2,6 +2,9 @@ name: release
 # On a version tag, builds the Linux and Windows downloads and attaches them
 # to a draft release. The macOS downloads are signed and notarized on the
 # maintainer's Mac and uploaded to the same draft before it's published.
+# Release notes that change what a user has to do open with a section
+# headed "## Before you upgrade". Phat's new-version dialog shows that
+# section, up to 1200 characters of it.
 on:
   push:
     tags: ['v*']
