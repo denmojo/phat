@@ -162,10 +162,10 @@ func TestSandboxHandlerSetsNoAccessControlAllowOrigin(t *testing.T) {
 	}
 }
 
-// Phat: connect and disconnect keep GET (Dennis, 2026-12-12), but a GET
-// the browser marks as coming from another origin is refused, by the rule
-// a POST meets. Dennis: "I like your middle path recommendation. Do it".
-func TestConnectAndDisconnectRefuseCrossOriginGET(t *testing.T) {
+// Phat: connect and disconnect keep GET (Dennis, 2026-12-12), but a
+// request of any method the browser marks as coming from another origin is
+// refused, by the rule a POST meets. Dennis: "I like your middle path recommendation. Do it".
+func TestConnectAndDisconnectRefuseCrossOriginRequests(t *testing.T) {
 	h, _ := newTestHandler(t)
 	tests := []struct {
 		name, method, secFetchSite, origin string
@@ -180,6 +180,12 @@ func TestConnectAndDisconnectRefuseCrossOriginGET(t *testing.T) {
 		{"older browser, matching Origin", http.MethodGet, "", "http://example.com", false},
 		{"sandboxed form (Origin: null)", http.MethodGet, "", "null", true},
 		{"HEAD from another site", http.MethodHead, "cross-site", "", true},
+		// A browser sends OPTIONS, with the query, as a CORS preflight.
+		{"preflight from another site", http.MethodOptions, "cross-site", "https://evil.example", true},
+		{"preflight from an older browser, foreign Origin", http.MethodOptions, "", "https://evil.example", true},
+		{"OPTIONS with no browser headers", http.MethodOptions, "", "", false},
+		{"PUT from another site", http.MethodPut, "cross-site", "", true},
+		{"DELETE from another site", http.MethodDelete, "cross-site", "", true},
 		{"POST from another site", http.MethodPost, "cross-site", "", true},
 		{"POST with no browser headers", http.MethodPost, "", "", false},
 		{"POST from Phat's page", http.MethodPost, "same-origin", "", false},

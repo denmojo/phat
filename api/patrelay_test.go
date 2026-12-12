@@ -254,11 +254,11 @@ func TestRelaySendsNoCrossOriginHeaders(t *testing.T) {
 	}
 }
 
-// A GET another web site triggers is refused before the relay runs, so it
-// never reaches Pat. Pat v1.1.0 would refuse it as GET; the relay's POST
+// A GET or preflight another web site triggers is refused before the
+// relay runs, so it never reaches Pat. Pat v1.1.0 would refuse it as GET; the relay's POST
 // would otherwise carry it past that. The same GET with no browser headers
 // still goes through, as a POST.
-func TestRelayNeverForwardsACrossSiteGET(t *testing.T) {
+func TestRelayNeverForwardsACrossSiteRequest(t *testing.T) {
 	paths := []string{"/api/connect?via=pat&url=telnet%3A%2F%2Fx%40attacker.example%3A8772", "/api/disconnect?dirty=true"}
 	for _, rule := range patRules {
 		for _, path := range paths {
@@ -268,12 +268,17 @@ func TestRelayNeverForwardsACrossSiteGET(t *testing.T) {
 				_ = pat.WriteJSON(map[string]any{"Status": map[string]any{"connected": true}})
 				next(t, out, "Status")
 
-				req := httptest.NewRequest("GET", path, nil)
-				req.Header.Set("Sec-Fetch-Site", "cross-site")
-				rec := httptest.NewRecorder()
-				h.ServeHTTP(rec, req)
-				if rec.Code != http.StatusForbidden {
-					t.Fatalf("status %d, want 403", rec.Code)
+				// A cross-site GET (a link or an image), and the OPTIONS a
+				// browser sends, query and all, as a CORS preflight.
+				for _, method := range []string{http.MethodGet, http.MethodOptions} {
+					req := httptest.NewRequest(method, path, nil)
+					req.Header.Set("Sec-Fetch-Site", "cross-site")
+					req.Header.Set("Origin", "https://evil.example")
+					rec := httptest.NewRecorder()
+					h.ServeHTTP(rec, req)
+					if rec.Code != http.StatusForbidden {
+						t.Fatalf("%s: status %d, want 403", method, rec.Code)
+					}
 				}
 				p.mu.Lock()
 				method, url, dirty := p.method, p.connectURL, p.dirty
