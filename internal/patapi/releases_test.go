@@ -2,9 +2,12 @@ package patapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func serve(t *testing.T, status int, body string) {
@@ -38,5 +41,57 @@ func TestGetLatestVersionWithNoReleases(t *testing.T) {
 	r, err := GetLatestVersion(context.Background())
 	if err != nil || r != nil {
 		t.Fatalf("got %+v, %v; want nil, nil", r, err)
+	}
+}
+
+func notice(t *testing.T, body string) string {
+	t.Helper()
+	b, _ := json.Marshal(map[string]string{"tag_name": "v0.2.0", "html_url": "https://example.invalid/r", "body": body})
+	serve(t, http.StatusOK, string(b))
+	r, err := GetLatestVersion(context.Background())
+	if err != nil || r == nil {
+		t.Fatalf("got %+v, %v", r, err)
+	}
+	return r.Notice
+}
+
+func TestNoticeIsTheBeforeYouUpgradeSection(t *testing.T) {
+	body := "Intro.\r\n\r\n## before YOU upgrade ##\r\n\r\n- Forms opened before the upgrade must be reopened.\r\n* Port 8081 now refuses cross-site posts.\r\n\r\n### Changes\r\n- Other things.\r\n"
+	want := "- Forms opened before the upgrade must be reopened.\n* Port 8081 now refuses cross-site posts."
+	if got := notice(t, body); got != want {
+		t.Fatalf("notice = %q, want %q", got, want)
+	}
+}
+
+func TestNoticeRunsToTheEndOfTheBody(t *testing.T) {
+	if got := notice(t, "# Before you upgrade\nBack up your mailbox.  \n"); got != "Back up your mailbox." {
+		t.Fatalf("notice = %q", got)
+	}
+}
+
+func TestNoNoticeWithoutTheSection(t *testing.T) {
+	for _, body := range []string{"", "## Changes\n- Faster search.", "Before you upgrade\nnot a heading", "## Before you upgrade soon\ntext"} {
+		if got := notice(t, body); got != "" {
+			t.Errorf("body %q: notice = %q, want empty", body, got)
+		}
+	}
+}
+
+func TestNoticeKeepsHTMLAsCharacters(t *testing.T) {
+	body := "## Before you upgrade\n<script>alert(1)</script>\n<b>bold</b> & <img src=x onerror=alert(2)>\n## Next"
+	want := "<script>alert(1)</script>\n<b>bold</b> & <img src=x onerror=alert(2)>"
+	if got := notice(t, body); got != want {
+		t.Fatalf("notice = %q, want %q", got, want)
+	}
+}
+
+func TestLongNoticeIsCutWithAnEllipsis(t *testing.T) {
+	got := notice(t, "## Before you upgrade\n"+strings.Repeat("é", NoticeLimit+50))
+	if want := strings.Repeat("é", NoticeLimit) + "…"; got != want {
+		t.Fatalf("len %d runes, want %d", utf8.RuneCountInString(got), NoticeLimit+1)
+	}
+	exact := strings.Repeat("a", NoticeLimit)
+	if got := notice(t, "## Before you upgrade\n"+exact); got != exact {
+		t.Fatalf("a notice at the limit was cut: %d", len(got))
 	}
 }
