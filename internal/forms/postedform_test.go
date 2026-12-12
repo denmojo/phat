@@ -8,9 +8,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/la5nta/wl2k-go/fbb"
+	"github.com/la5nta/wl2k-go/mailbox"
 )
 
 // Phat: POST /api/form is exempt from the cross-origin check and takes its
@@ -226,5 +230,142 @@ func TestPostedFormDataRefusesTenMegabytesOfQuotes(t *testing.T) {
 	}
 	if n, total := heldBytes(m); n != 0 {
 		t.Errorf("holding %d posted forms (%d bytes), want none", n, total)
+	}
+}
+
+func writeTemplate(t *testing.T, dir, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "form.html"), []byte(`<html><body><form method="post" action="http://{FormServer}:{FormPort}"></form></body></html>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "template.txt"), []byte("Form: form.html\n"+content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func postFields(t *testing.T, m *Manager, dir, key string, fields map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for k, v := range fields {
+		if err := writer.WriteField(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writer.Close()
+	req := httptest.NewRequest(http.MethodPost, "/api/form?template=template.txt&forminstance="+key, &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec := httptest.NewRecorder()
+	m.PostFormDataHandler(dir)(rec, req)
+	return rec
+}
+
+// The security review's round 3 case: a field that holds many "<var zz>"
+// and a large zz. Substituted field by field, the line grew to their
+// product (3.8 GB from a 170 KB post) before the size check ran. In one
+// pass it stays the size of what was posted.
+func TestPostedFormDataDoesNotChainVariables(t *testing.T) {
+	dir := t.TempDir()
+	writeTemplate(t, dir, "Msg: From <var MsgSender>\n")
+	m := newTestManager(t, dir)
+	defer m.Close()
+	oldNow := now
+	now = time.Now
+	defer func() { now = oldNow }()
+
+	fields := map[string]string{
+		"msgsender": strings.Repeat("<var zz>", 20_000),
+		"zz":        strings.Repeat("x", 10_000),
+	}
+	var before, after runtime.MemStats
+	// Several tries, so any order of the fields is met.
+	for i := 0; i < 6; i++ {
+		runtime.ReadMemStats(&before)
+		rec := postFields(t, m, dir, fmt.Sprintf("c%d", i), fields)
+		runtime.ReadMemStats(&after)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("try %d: status %d %.200s", i, rec.Code, rec.Body.String())
+		}
+		if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 64<<20 {
+			t.Fatalf("try %d: one 170 KB post allocated %d MB", i, alloc>>20)
+		}
+		msg, _ := m.GetPostedFormData(fmt.Sprintf("c%d", i))
+		if !strings.Contains(msg.Body, "<var zz><var zz>") || strings.Contains(msg.Body, "xxxx") {
+			t.Fatalf("try %d: the posted value was expanded again (%d bytes)", i, len(msg.Body))
+		}
+	}
+}
+
+// To, Cc and Subject are trimmed out of a whole template line. Kept as
+// substrings they held the whole line: eight posts counted as 64 bytes held
+// 23 MB. Cloned, what is kept is what is counted.
+func TestPostedFormDataKeepsOnlyTrimmedHeaders(t *testing.T) {
+	dir := t.TempDir()
+	writeTemplate(t, dir, "To: <var s>\nCc: <var s>\nSubject: <var s>\nMsg: body\n")
+	m := newTestManager(t, dir)
+	defer m.Close()
+	oldNow := now
+	now = time.Now
+	defer func() { now = oldNow }()
+
+	fields := map[string]string{"s": "a" + strings.Repeat(" ", 900_000)}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	for i := 0; i < maxPostedForms; i++ {
+		if rec := postFields(t, m, dir, fmt.Sprintf("h%d", i), fields); rec.Code != http.StatusOK {
+			t.Fatalf("post %d: %d %.200s", i, rec.Code, rec.Body.String())
+		}
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	n, counted := heldBytes(m)
+	if n != maxPostedForms {
+		t.Fatalf("holding %d posted forms, want %d", n, maxPostedForms)
+	}
+	// Each entry counts a few bytes; held three 900 KB lines before.
+	if grew := int64(after.HeapAlloc) - int64(before.HeapAlloc); grew > int64(counted)+4<<20 {
+		t.Errorf("heap grew %d bytes for %d bytes counted", grew, counted)
+	}
+}
+
+// A replied-to message is mail anyone can send. Its body goes into the
+// reply through <MsgOriginalBody>; any "<var zz>" in it must stay text,
+// not be expanded by the posted zz.
+func TestPostedFormDataDoesNotExpandVariablesInTags(t *testing.T) {
+	dir := t.TempDir()
+	writeTemplate(t, dir, "Msg: <MsgOriginalBody>\n")
+	mboxRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(mboxRoot, "in"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orig := fbb.NewMessage(fbb.Private, "N5CALL")
+	orig.AddTo("LA5NTA")
+	orig.SetSubject("s")
+	_ = orig.SetBody(strings.Repeat("<var zz>", 1000))
+	data, _ := orig.Bytes()
+	if err := os.WriteFile(filepath.Join(mboxRoot, "in", orig.MID()+mailbox.Ext), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := newTestManager(t, dir)
+	defer m.Close()
+	oldNow := now
+	now = time.Now
+	defer func() { now = oldNow }()
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	_ = writer.WriteField("zz", strings.Repeat("x", 1000))
+	writer.Close()
+	req := httptest.NewRequest(http.MethodPost, "/api/form?template=template.txt&forminstance=r1&in-reply-to=in%2F"+orig.MID(), &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec := httptest.NewRecorder()
+	m.PostFormDataHandler(mboxRoot)(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d %.200s", rec.Code, rec.Body.String())
+	}
+	msg, _ := m.GetPostedFormData("r1")
+	if !strings.Contains(msg.Body, "<var zz><var zz>") || strings.Contains(msg.Body, "xxxx") {
+		t.Errorf("the replied-to body was searched for variables (%d bytes)", len(msg.Body))
 	}
 }
