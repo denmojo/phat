@@ -200,3 +200,55 @@ func TestRenderFormDoesNotChainReceivedVariables(t *testing.T) {
 		t.Errorf("rendered %q, want %q", out, want)
 	}
 }
+
+// The CHANGELOG states these numbers; changing a constant must fail here.
+func TestPublishedFormLimits(t *testing.T) {
+	for name, c := range map[string]struct{ got, want int64 }{
+		"maxFormInstances":         {maxFormInstances, 16},
+		"formInstanceTTL":          {int64(formInstanceTTL), int64(24 * time.Hour)},
+		"maxPostedForms":           {maxPostedForms, 8},
+		"maxPostedFormBytes":       {maxPostedFormBytes, 1 << 20},
+		"maxPostedFormStoredBytes": {maxPostedFormStoredBytes, 4 << 20},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %d, want %d as published", name, c.got, c.want)
+		}
+	}
+}
+
+// Data posted under a key is not read or stored once the key has expired.
+func TestExpiredKeyIsRefusedOnReadAndStore(t *testing.T) {
+	m := NewManager(Config{FormsPath: t.TempDir()})
+	defer m.Close()
+	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return clock }
+	m.registerFormInstanceKey("held")
+	m.registerFormInstanceKey("late")
+	m.storePostedFormData("held", Message{Body: "x", submitted: clock})
+	if _, ok := m.GetPostedFormData("held"); !ok {
+		t.Fatal("live key's data not found")
+	}
+	clock = clock.Add(formInstanceTTL)
+
+	t.Run("GetPostedFormData", func(t *testing.T) {
+		if _, ok := m.GetPostedFormData("held"); ok {
+			t.Error("expired key's data was read")
+		}
+	})
+	t.Run("GetFormDataHandler", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		m.GetFormDataHandler(rec, httptest.NewRequest(http.MethodGet, "/api/form?forminstance=held", nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("status %d, want 404", rec.Code)
+		}
+	})
+	t.Run("storePostedFormData", func(t *testing.T) {
+		m.storePostedFormData("late", Message{Body: "y", submitted: clock})
+		m.postedFormData.mu.RLock()
+		_, stored := m.postedFormData.m["late"]
+		m.postedFormData.mu.RUnlock()
+		if stored {
+			t.Error("data was stored under an expired key")
+		}
+	})
+}
