@@ -89,3 +89,12 @@ func TestVariableReplacerCaseSpacingAndUnknown(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// Names with punctuation and inner spaces match as they did when each key
+// had its own pattern.
+func TestVariableReplacerPunctuatedNames(t *testing.T) {
+	replace := variableReplacer("<", ">", map[string]string{"a.b-c (x)": "1", "msg$2": "2"})
+	if got, want := replace("<var a.b-c (x)>|<Var  MSG$2 >|<var a.b>"), "1|2|<var a.b>"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
