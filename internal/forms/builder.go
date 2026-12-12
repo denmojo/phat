@@ -220,13 +220,18 @@ func (b messageBuilder) scanAndBuild(path string) (Message, error) {
 
 	// Phat: tags and variables are replaced in one pass (see
 	// onePassReplacer); posted values are never expanded a second time.
-	replaceTagsAndVars := tagsAndVarsReplacer(b.FormsMgr, b.InReplyToMsg, path, "<", ">", b.FormValues)
+	// The insertion tags probe the internet and gpsd, so they are worked
+	// out once per build and again only when the sequence number changes;
+	// a Def: line rebuilds the replacer from them without probing.
+	tags := insertionTags(b.FormsMgr, b.InReplyToMsg, path)
+	replaceTagsAndVars := tagsAndVarsReplacer(tags, "<", ">", b.FormValues)
 	refreshInsertionTags := func() {
-		replaceTagsAndVars = tagsAndVarsReplacer(b.FormsMgr, b.InReplyToMsg, path, "<", ">", b.FormValues)
+		tags = insertionTags(b.FormsMgr, b.InReplyToMsg, path)
+		replaceTagsAndVars = tagsAndVarsReplacer(tags, "<", ">", b.FormValues)
 	}
 	addFormValue := func(k, v string) {
 		b.FormValues[strings.ToLower(k)] = v
-		refreshInsertionTags() // Rebuild the replacer's regular expression
+		replaceTagsAndVars = tagsAndVarsReplacer(tags, "<", ">", b.FormValues)
 		debug.Printf("Defined %q=%q", k, v)
 	}
 
@@ -388,10 +393,10 @@ func insertionTagReplacer(m *Manager, inReplyToMsg *fbb.Message, templatePath st
 // tagsAndVarsReplacer replaces insertion tags and variables in one pass,
 // so a tag's value (a replied-to message's body, say) is never searched
 // for variables, nor a variable's value for tags or other variables.
-func tagsAndVarsReplacer(m *Manager, inReplyToMsg *fbb.Message, templatePath string, tagStart, tagEnd string, vars map[string]string) func(string) string {
+func tagsAndVarsReplacer(tags map[string]string, tagStart, tagEnd string, vars map[string]string) func(string) string {
 	return onePassReplacer(
 		placeholders{tagStart + "Var ", tagEnd, vars},
-		placeholders{tagStart, tagEnd, insertionTags(m, inReplyToMsg, templatePath)},
+		placeholders{tagStart, tagEnd, tags},
 	)
 }
 
@@ -503,7 +508,9 @@ func xmlName(t Template) string {
 	return attachmentName
 }
 
-func isInternetAvailable() bool {
+// isInternetAvailable probes for a connection to the internet. A variable
+// so tests can count the probes.
+var isInternetAvailable = func() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "HEAD", "https://www.google.com", nil)
