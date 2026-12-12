@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"mime/multipart"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"testing"
+
+	"github.com/la5nta/wl2k-go/mailbox"
 )
 
 // Posting a message reports its size in kB; a message under 1 kB must not
@@ -32,5 +36,71 @@ func TestPostOutboundReportsSize(t *testing.T) {
 	}
 	if kb, _ := strconv.ParseFloat(m[1], 64); kb <= 0 {
 		t.Fatalf("size reads %s kB", m[1])
+	}
+}
+
+// The composer sends the forminstance key in its form data, and the server
+// attaches the files of the form posted under that key. The key is not a
+// cookie: a form runs in a sandbox, so its post is cross-site and the
+// browser stops sending a SameSite=Lax cookie after a couple of minutes.
+func TestPostOutboundAttachesTheFormNamedByForminstance(t *testing.T) {
+	h, dir := newTestHandler(t)
+	forms := h.Options().FormsPath
+	for name, content := range map[string]string{
+		"form.html":    `<html><body><form method="post" action="http://{FormServer}:{FormPort}"></form></body></html>`,
+		"template.txt": "Form: form.html\nMsg:\nHello\n",
+	} {
+		if err := os.WriteFile(filepath.Join(forms, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The sandboxed form posts its data, cross-site, with the key in the URL.
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	// A form may attach text of its own; it reaches the message only
+	// through the key.
+	_ = mw.WriteField("attached_text", "Shelter has two cots left.")
+	_ = mw.WriteField("attached_file", "shelter.txt")
+	mw.Close()
+	req := httptest.NewRequest("POST", "/api/form?template=template.txt&forminstance=k1", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Origin", "null")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("form post: %d %s", rec.Code, rec.Body.String())
+	}
+
+	fields := map[string]string{"to": "EOC-1", "subject": "Form", "body": "Hello", "date": "2026-09-30T22:00:00Z"}
+
+	// A key nothing was posted under is refused, and nothing is queued.
+	fields["forminstance"] = "not-posted"
+	if rec := postForm(t, h, "/api/mailbox/out", fields, nil); rec.Code != 400 {
+		t.Fatalf("unknown key: %d %s, want 400", rec.Code, rec.Body.String())
+	}
+	if out, _ := os.ReadDir(filepath.Join(dir, "out")); len(out) != 0 {
+		t.Fatalf("an unknown key still queued %d message(s)", len(out))
+	}
+
+	fields["forminstance"] = "k1"
+	if rec := postForm(t, h, "/api/mailbox/out", fields, nil); rec.Code != 201 {
+		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
+	}
+	out, _ := os.ReadDir(filepath.Join(dir, "out"))
+	if len(out) != 1 {
+		t.Fatalf("outbox holds %d messages, want 1", len(out))
+	}
+	msg, err := mailbox.OpenMessage(filepath.Join(dir, "out", out[0].Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range msg.Files() {
+		names = append(names, f.Name())
+	}
+	if len(names) != 1 || names[0] != "shelter.txt" {
+		t.Errorf("queued message carries %v, want the form's shelter.txt", names)
 	}
 }

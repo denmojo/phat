@@ -36,7 +36,8 @@ func newTestHandler(t *testing.T) (*Handler, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ix.Close() })
-	a := app.NewForTest(app.Options{MyCall: "N0CALL", MailboxPath: mboxRoot, ConfigPath: cfgPath}, dh, ix)
+	a := app.NewForTest(app.Options{MyCall: "N0CALL", MailboxPath: mboxRoot, ConfigPath: cfgPath, FormsPath: filepath.Join(root, "forms")}, dh, ix)
+	t.Cleanup(func() { a.FormsManager().Close() })
 	h := NewHandler(a)
 	return h, dir
 }

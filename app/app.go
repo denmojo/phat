@@ -138,13 +138,24 @@ func New(opts Options) *App {
 
 // NewForTest builds an App with a prepared mailbox handler and open index
 // and nothing else: no exchange loop, listeners, rigs or GPS. Handlers
-// that only touch the mailbox and index can be tested against it.
+// that only touch the mailbox and index can be tested against it, and the
+// form handlers too when opts names a FormsPath.
 func NewForTest(opts Options, mbox *mailbox.DirHandler, ix *mailindex.Index) *App {
 	a := New(opts)
 	a.mbox = mbox
 	a.index = ix
 	a.listenHub = NewListenerHub(a)
 	a.promptHub = NewPromptHub()
+	if opts.FormsPath != "" {
+		// The form routes need a forms manager; keep its sequence file
+		// beside the forms, out of the user's state directory.
+		a.formsMgr = forms.NewManager(forms.Config{
+			FormsPath:       a.options.FormsPath,
+			SequencePath:    filepath.Join(a.options.FormsPath, "sequence.json"),
+			MyCall:          a.options.MyCall,
+			LocatorProvider: a,
+		})
+	}
 	return a
 }
 
