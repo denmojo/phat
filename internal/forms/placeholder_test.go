@@ -98,3 +98,34 @@ func TestVariableReplacerPunctuatedNames(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// Letters that fold to one another without lower-casing to one another,
+// such as the long s, match in both directions through one map read.
+func TestVariableReplacerFoldsBothWays(t *testing.T) {
+	replace := variableReplacer("<", ">", map[string]string{"caſe": "1", "plain": "2"})
+	if got, want := replace("<var CASE>|<var case>|<var caſe>|<var PLAIN>|<var plaın>"), "1|1|1|2|<var plaın>"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// An opening character that starts no placeholder (a comparison in text,
+// a brace in a form's script) never hides the placeholder after it.
+func TestReplacerSkipsStrayOpeningCharacters(t *testing.T) {
+	tags := map[string]string{"Callsign": "N0CALL", "MsgSender": "N0CALL"}
+	if got, want := tagsAndVarsReplacer(tags, "<", ">", nil)("a < b and <Callsign> c > d"), "a < b and N0CALL c > d"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got, want := tagsAndVarsReplacer(tags, "{", "}", nil)(`function(){ x = "{MsgSender}"; }`), `function(){ x = "N0CALL"; }`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Whitespace the old pattern did not skip (a no-break space, a vertical
+// tab) is still part of the name, so such a placeholder stays as written.
+func TestReplacerTrimsASCIISpaceOnly(t *testing.T) {
+	replace := tagsAndVarsReplacer(map[string]string{"Callsign": "N0CALL"}, "<", ">", map[string]string{"x": "X"})
+	in := "<Var x >|< Callsign>|<Callsign\v>|< Callsign >|<var  x >"
+	if got, want := replace(in), "<Var x >|< Callsign>|<Callsign\v>|N0CALL|X"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

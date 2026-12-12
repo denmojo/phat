@@ -95,3 +95,10 @@ func TestLongNoticeIsCutWithAnEllipsis(t *testing.T) {
 		t.Fatalf("a notice at the limit was cut: %d", len(got))
 	}
 }
+
+func TestReleaseNoticeKeepsCommentsInsideCodeFences(t *testing.T) {
+	got := releaseNotice("## Before you upgrade\nBack up:\n\n```sh\n# copy your config\ncp a b\n```\nThen restart.\n## Changes\nx")
+	if want := "Back up:\n\n```sh\n# copy your config\ncp a b\n```\nThen restart."; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -39,9 +40,14 @@ var headingLine = regexp.MustCompile(`^ {0,3}#{1,6}(?:[ \t]+(.*?))?[ \t]*$`)
 func releaseNotice(body string) string {
 	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
 	var out []string
-	in := false
+	in, inFence := false, false
 	for _, line := range lines {
-		if m := headingLine.FindStringSubmatch(line); m != nil {
+		// A "#" line inside a fenced code block is a comment in a
+		// snippet, never a heading.
+		if t := strings.TrimSpace(line); strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			inFence = !inFence
+		}
+		if m := headingLine.FindStringSubmatch(line); m != nil && !inFence {
 			if in {
 				break
 			}
@@ -88,7 +94,7 @@ func GetLatestVersion(ctx context.Context) (*LatestRelease, error) {
 		HTMLURL string `json:"html_url"`
 		Body    string `json:"body"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&gh); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&gh); err != nil {
 		return nil, fmt.Errorf("decoding response: %w", err)
 	}
 	return &LatestRelease{Version: strings.TrimPrefix(gh.TagName, "v"), ReleaseURL: gh.HTMLURL, Notice: releaseNotice(gh.Body)}, nil

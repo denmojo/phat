@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/la5nta/pat/internal/debug"
 )
@@ -37,11 +38,11 @@ func placeholderReplacer(prefix, suffix string, fields map[string]string) func(s
 // Names the lookup does not know stay as written.
 func onePassReplacer(sets ...placeholders) func(string) string {
 	re, leftover := placeholderPattern(sets)
-	lookups := make([]map[string]string, len(sets)) // per set, keyed by lower-cased key
+	lookups := make([]map[string]string, len(sets)) // per set, keyed by foldKey of the key
 	for i, set := range sets {
 		lookup := make(map[string]string, len(set.fields))
 		for key, value := range set.fields {
-			lookup[strings.ToLower(key)] = value
+			lookup[foldKey(key)] = value
 		}
 		lookups[i] = lookup
 	}
@@ -54,7 +55,7 @@ func onePassReplacer(sets ...placeholders) func(string) string {
 			replaced := false
 			for i := range lookups {
 				if start := m[2+2*i]; start >= 0 {
-					if v, ok := lookupFold(lookups[i], strings.TrimSpace(str[start:m[3+2*i]])); ok {
+					if v, ok := lookupFold(lookups[i], str[start:m[3+2*i]]); ok {
 						b.WriteString(v)
 						replaced = true
 					}
@@ -126,32 +127,25 @@ func placeholderPattern(sets []placeholders) (*regexp.Regexp, []*regexp.Regexp) 
 	return re, leftover
 }
 
-// lookupFold finds key in lookup, whose keys are lower-cased, matching
-// case the way the (?i) pattern did. ToLower settles nearly every key;
-// the loop covers letters such as the long s, which fold to "s" but do
-// not lower-case to it.
+// lookupFold finds key in lookup, whose keys went through foldKey, so
+// case matches the way the (?i) pattern did at the cost of one map read.
 func lookupFold(lookup map[string]string, key string) (string, bool) {
-	if v, ok := lookup[strings.ToLower(key)]; ok {
-		return v, true
-	}
-	// Only a non-ASCII key can fold without lower-casing to a match, so
-	// an unknown plain name costs one map read, however many keys exist.
-	if isASCII(key) {
-		return "", false
-	}
-	for k, v := range lookup {
-		if strings.EqualFold(k, key) {
-			return v, true
-		}
-	}
-	return "", false
+	v, ok := lookup[foldKey(key)]
+	return v, ok
 }
 
-func isASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
+// foldKey maps each letter to the smallest member of its case-folding
+// orbit, so two strings that strings.EqualFold calls equal get one key.
+// Lower-casing alone misses letters such as the long s, which folds to
+// "s" but does not lower-case to it.
+func foldKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		least := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			if f < least {
+				least = f
+			}
 		}
-	}
-	return true
+		return least
+	}, s)
 }
