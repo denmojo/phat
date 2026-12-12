@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"mime/multipart"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/la5nta/wl2k-go/mailbox"
@@ -102,5 +104,29 @@ func TestPostOutboundAttachesTheFormNamedByForminstance(t *testing.T) {
 	}
 	if len(names) != 1 || names[0] != "shelter.txt" {
 		t.Errorf("queued message carries %v, want the form's shelter.txt", names)
+	}
+}
+
+// A failed attachment stops the send: the message is refused and nothing
+// is queued (Pat v1.1.0, 9f8012f; Phat already worked this way). A browser
+// cannot send a file part with no name, so the request is built with its
+// multipart form already parsed.
+func TestPostOutboundRefusesAMessageWhoseAttachmentFails(t *testing.T) {
+	h, dir := newTestHandler(t)
+	req := httptest.NewRequest("POST", "/api/mailbox/out", nil)
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+	fields := url.Values{"to": {"EOC-1"}, "subject": {"s"}, "body": {"b"}, "date": {"2026-09-30T22:00:00Z"}}
+	req.Form, req.PostForm = fields, fields
+	req.MultipartForm = &multipart.Form{
+		Value: fields,
+		File:  map[string][]*multipart.FileHeader{"files": {{Filename: "", Size: 5}}},
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "missing attachment name") {
+		t.Fatalf("%d %q, want 400 missing attachment name", rec.Code, rec.Body.String())
+	}
+	if out, _ := os.ReadDir(filepath.Join(dir, "out")); len(out) != 0 {
+		t.Fatalf("a message with a failed attachment was queued (%d)", len(out))
 	}
 }
