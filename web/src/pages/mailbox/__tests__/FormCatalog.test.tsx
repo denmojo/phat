@@ -13,18 +13,25 @@ vi.mock('../../../lib/api', async (orig) => ({
   })),
   formsUpdate: vi.fn(async () => ({ action: 'update', newestVersion: '1.0.201' })),
   pollForm: vi.fn(async () => { throw new Error('404'); }),
+  registerFormInstance: vi.fn(async () => ({ key: '0123456789abcdef0123456789abcdef' })),
 }));
+vi.mock('../../../ui/Toast', async (orig) => ({ ...(await orig<typeof import('../../../ui/Toast')>()), toast: vi.fn() }));
 import { render, screen, fireEvent, waitFor } from '@testing-library/preact';
 import * as api from '../../../lib/api';
 import * as store from '../store';
 import { FormCatalog } from '../FormCatalog';
 import { formInstanceKey, stopFormPolling } from '../../../lib/forms';
+import { toast } from '../../../ui/Toast';
+
+// win stands in for the window opened during the click.
+let win: { location: { href: string }; close: ReturnType<typeof vi.fn> };
 
 beforeEach(() => {
   vi.clearAllMocks();
   store.composerOpen.value = true;
   store.draft.value = { ...store.emptyDraft(), inReplyTo: 'in/m1' };
-  vi.stubGlobal('open', vi.fn());
+  win = { location: { href: '' }, close: vi.fn() };
+  vi.stubGlobal('open', vi.fn(() => win));
 });
 afterEach(() => {
   stopFormPolling();
@@ -47,11 +54,26 @@ test('choosing a form opens it with the reply reference and closes the catalog',
   render(<FormCatalog open onClose={onClose} />);
   fireEvent.click(await screen.findByText('ICS USA Forms'));
   fireEvent.click(screen.getByRole('button', { name: 'ICS213 General Message' }));
-  const key = formInstanceKey();
-  expect(key).toMatch(/^\d+$/);
-  expect(window.open).toHaveBeenCalledWith(`/api/forms?template=ICS%20USA%20Forms%2FICS213.txt&in-reply-to=in%2Fm1&forminstance=${key}`);
-  expect(api.pollForm).toHaveBeenCalledWith(key);
+  // The window opens during the click, before the key comes back, so no
+  // popup blocker stops it; then it is pointed at the form.
+  expect(window.open).toHaveBeenCalledWith('', '_blank');
   expect(onClose).toHaveBeenCalled();
+  const key = '0123456789abcdef0123456789abcdef';
+  await waitFor(() => expect(win.location.href).toBe(`/api/forms?template=ICS%20USA%20Forms%2FICS213.txt&in-reply-to=in%2Fm1&forminstance=${key}`));
+  expect(api.registerFormInstance).toHaveBeenCalledTimes(1);
+  expect(formInstanceKey()).toBe(key);
+  expect(api.pollForm).toHaveBeenCalledWith(key);
+});
+
+test('a key the server refuses closes the window and says why', async () => {
+  (api.registerFormInstance as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('cross-origin request detected'));
+  render(<FormCatalog open onClose={() => {}} />);
+  fireEvent.click(await screen.findByText('ICS USA Forms'));
+  fireEvent.click(screen.getByRole('button', { name: 'ICS213 General Message' }));
+  await waitFor(() => expect(win.close).toHaveBeenCalled());
+  expect(win.location.href).toBe('');
+  expect(toast).toHaveBeenCalledWith('Could not open the form: cross-origin request detected', { kind: 'error' });
+  expect(formInstanceKey()).toBeNull();
 });
 
 test('Update reports the new version', async () => {

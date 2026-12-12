@@ -7,6 +7,7 @@ vi.mock('../../../lib/api', async (orig) => ({
   folders: vi.fn(async () => []),
   labels: vi.fn(async () => []),
   pollForm: vi.fn(async () => { throw new Error('not yet'); }),
+  registerFormInstance: vi.fn(async () => ({ key: '0123456789abcdef0123456789abcdef' })),
 }));
 vi.mock('../../../ui/Toast', async (orig) => ({ ...(await orig<typeof import('../../../ui/Toast')>()), toast: vi.fn() }));
 import { render, screen, fireEvent, waitFor } from '@testing-library/preact';
@@ -111,7 +112,7 @@ test('Send carries attachments, the reply reference and P2P only', async () => {
 
 test('Send carries the forminstance key while a form is open, so the server attaches its files', async () => {
   compose();
-  const key = startFormPolling();
+  const key = await startFormPolling();
   render(<Composer />);
   store.draft.value = { ...store.draft.value, to: ['EOC-1'] };
   fireEvent.click(await screen.findByRole('button', { name: 'Send' }));

@@ -1,17 +1,23 @@
 // Winlink forms open in their own tab and post back to the server; the
 // composer polls for the result and fills itself in. The forminstance key
-// ties the posted form to this composer. It travels in the URL that opens
-// the form, in the poll, and in the composer's send, where the server
-// attaches the form's files by it. It is not a cookie: a form runs in a
-// sandbox, so its post is cross-site, and the browser stops sending a
-// SameSite=Lax cookie with it after about two minutes.
+// ties the posted form to this composer. The server issues it: Phat's page
+// registers one before it opens a form, and the server takes a form's post
+// only under a registered key. It travels in the URL that opens the form,
+// in the poll, and in the composer's send, where the server attaches the
+// form's files by it. It is not a cookie: a form runs in a sandbox, so its
+// post is cross-site, and the browser stops sending a SameSite=Lax cookie
+// with it after about two minutes.
 import * as api from './api';
 import type { Message } from './types';
 import { composerOpen, draft } from '../pages/mailbox/store';
+import { toast } from '../ui/Toast';
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let polling = false;
 let key: string | null = null;
+// generation changes on every start and stop, so a registration that
+// finishes after the composer closed or opened another form is dropped.
+let generation = 0;
 
 const split = (s: string) => s.split(/[ ;,]/).filter(Boolean);
 
@@ -28,17 +34,23 @@ export function formInstanceKey(): string | null {
   return key;
 }
 
-// startFormPolling starts waiting for a new form and returns its key, for
-// the caller to put in the URL that opens the form.
-export function startFormPolling(): string {
+// startFormPolling registers a key with the server, starts waiting for a
+// new form under it and returns it, for the caller to put in the URL that
+// opens the form. It throws when the server refuses, or when the composer
+// stopped or started another form meanwhile.
+export async function startFormPolling(): Promise<string> {
   stopFormPolling();
-  key = String(Math.floor(Math.random() * 1e9));
+  const gen = generation;
+  const { key: registered } = await api.registerFormInstance();
+  if (gen !== generation) throw new Error('the form was cancelled');
+  key = registered;
   polling = true;
   void poll();
-  return key;
+  return registered;
 }
 
 export function stopFormPolling(): void {
+  generation++;
   if (timer) clearTimeout(timer);
   timer = null;
   polling = false;
@@ -82,6 +94,12 @@ export async function replyFormFor(msg: Message): Promise<void> {
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
   const tmpl = doc.evaluate('/RMS_Express_Form/form_parameters/reply_template', doc, null, XPathResult.STRING_TYPE, null);
   if (!tmpl.stringValue) return;
-  const key = startFormPolling();
+  let key: string;
+  try {
+    key = await startFormPolling();
+  } catch (err) {
+    toast(`Could not open the reply form: ${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
+    return;
+  }
   window.open(`${api.attachmentUrl(msg.Folder, msg.MID, file.Name, true)}&in-reply-to=${encodeURIComponent(`${msg.Folder}/${msg.MID}`)}&forminstance=${encodeURIComponent(key)}`);
 }

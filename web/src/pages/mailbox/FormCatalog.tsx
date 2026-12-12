@@ -4,6 +4,7 @@ import * as api from '../../lib/api';
 import { startFormPolling } from '../../lib/forms';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
+import { toast } from '../../ui/Toast';
 import { draft } from './store';
 import './FormCatalog.css';
 
@@ -28,7 +29,7 @@ function Tree({ f, expand, choose }: { f: Folder; expand: boolean; choose: (x: F
     <>
       {(f.folders ?? []).map((sub) => <Branch key={sub.name} f={sub} expand={expand} choose={choose} />)}
       {(f.forms ?? []).map((x) => (
-        <button key={x.template_path} type="button" class="fc-form" onClick={() => choose(x)}>
+        <button key={x.template_path} type="button" class="fc-form" onClick={() => void choose(x)}>
           <FileText /><span>{x.name}</span>
         </button>
       ))}
@@ -71,11 +72,21 @@ export function FormCatalog({ open, onClose }: { open: boolean; onClose: () => v
     if (open) void load();
   }, [open]);
 
-  const choose = (x: Form) => {
+  // choose opens the window during the click, so no popup blocker stops it,
+  // then points it at the form once the server has issued a key.
+  const choose = async (x: Form) => {
     const ref = draft.value.inReplyTo;
-    const key = startFormPolling();
-    window.open(`/api/forms?template=${encodeURIComponent(x.template_path)}${ref ? `&in-reply-to=${encodeURIComponent(ref)}` : ''}&forminstance=${encodeURIComponent(key)}`);
+    const win = window.open('', '_blank');
     onClose();
+    try {
+      const key = await startFormPolling();
+      const url = `/api/forms?template=${encodeURIComponent(x.template_path)}${ref ? `&in-reply-to=${encodeURIComponent(ref)}` : ''}&forminstance=${encodeURIComponent(key)}`;
+      if (win) win.location.href = url;
+      else window.open(url);
+    } catch (err) {
+      win?.close();
+      toast(`Could not open the form: ${err instanceof Error ? err.message : String(err)}`, { kind: 'error' });
+    }
   };
 
   const update = async () => {

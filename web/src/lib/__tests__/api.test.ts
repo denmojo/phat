@@ -100,3 +100,11 @@ test('connect and disconnect send POST, with their values in the query', async (
     ['POST', '/api/disconnect?dirty=true'],
   ]);
 });
+
+test('registerFormInstance asks the server for a key with POST', async () => {
+  stub(200, { key: '0123456789abcdef0123456789abcdef' });
+  const { key } = await api.registerFormInstance();
+  expect(key).toBe('0123456789abcdef0123456789abcdef');
+  expect(calls[0]!.url).toBe('/api/forminstance');
+  expect(calls[0]!.init?.method).toBe('POST');
+});

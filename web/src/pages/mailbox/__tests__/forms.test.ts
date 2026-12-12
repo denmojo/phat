@@ -1,6 +1,7 @@
 vi.mock('../../../lib/api', async (orig) => ({
   ...(await orig<typeof import('../../../lib/api')>()),
   pollForm: vi.fn(),
+  registerFormInstance: vi.fn(),
 }));
 import * as api from '../../../lib/api';
 import * as store from '../store';
@@ -8,24 +9,28 @@ import { formInstanceKey, replyFormFor, startFormPolling, stopFormPolling } from
 import type { Message } from '../../../lib/types';
 
 const poll = api.pollForm as unknown as ReturnType<typeof vi.fn>;
+const register = api.registerFormInstance as unknown as ReturnType<typeof vi.fn>;
+const KEY = '0123456789abcdef0123456789abcdef';
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
   store.composerOpen.value = true;
   store.draft.value = { ...store.emptyDraft(), subject: 'Re: ICS-213' };
+  register.mockResolvedValue({ key: KEY });
 });
 afterEach(() => {
   stopFormPolling();
   vi.useRealTimers();
 });
 
-test('polling makes a forminstance key, asks for it each second, then fills the composer', async () => {
+test('polling registers a key with the server, asks for it each second, then fills the composer', async () => {
   poll.mockRejectedValueOnce(new Error('404')).mockResolvedValueOnce({
     msg_to: 'EOC-1;N5CALL', msg_cc: '', msg_subject: '', msg_body: 'Form body',
   });
-  const key = startFormPolling();
-  expect(key).toMatch(/^\d+$/);
+  const key = await startFormPolling();
+  expect(register).toHaveBeenCalledTimes(1);
+  expect(key).toBe(KEY);
   expect(formInstanceKey()).toBe(key);
   await vi.advanceTimersByTimeAsync(0);
   expect(poll).toHaveBeenCalledTimes(1);
@@ -40,12 +45,31 @@ test('polling makes a forminstance key, asks for it each second, then fills the 
 
 test('stopping forgets the key and the retry', async () => {
   poll.mockRejectedValue(new Error('404'));
-  startFormPolling();
+  await startFormPolling();
   await vi.advanceTimersByTimeAsync(0);
   stopFormPolling();
   expect(formInstanceKey()).toBeNull();
   await vi.advanceTimersByTimeAsync(3000);
   expect(poll).toHaveBeenCalledTimes(1);
+});
+
+test('a registration the server refuses opens nothing and keeps no key', async () => {
+  register.mockRejectedValueOnce(new Error('cross-origin request detected'));
+  await expect(startFormPolling()).rejects.toThrow('cross-origin');
+  expect(formInstanceKey()).toBeNull();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(poll).not.toHaveBeenCalled();
+});
+
+test('a registration that lands after the composer stopped is dropped', async () => {
+  let resolve!: (v: { key: string }) => void;
+  register.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+  const started = startFormPolling();
+  stopFormPolling();
+  resolve({ key: KEY });
+  await expect(started).rejects.toThrow('cancelled');
+  expect(formInstanceKey()).toBeNull();
+  expect(poll).not.toHaveBeenCalled();
 });
 
 const formMsg = (name: string): Message => ({
@@ -62,10 +86,23 @@ test('a form with a reply template opens the reply form and starts polling', asy
   poll.mockRejectedValue(new Error('404'));
   await replyFormFor(formMsg('RMS_Express_Form_ICS213_Initial_Viewer.xml'));
   expect(fetch).toHaveBeenCalledWith('/api/mailbox/in/m1/RMS_Express_Form_ICS213_Initial_Viewer.xml?rendertohtml=false');
-  const key = formInstanceKey();
-  expect(key).toMatch(/^\d+$/);
-  expect(open).toHaveBeenCalledWith(`/api/mailbox/in/m1/RMS_Express_Form_ICS213_Initial_Viewer.xml?rendertohtml=true&in-reply-to=in%2Fm1&forminstance=${key}`);
-  expect(poll).toHaveBeenCalledWith(key);
+  expect(register).toHaveBeenCalledTimes(1);
+  expect(formInstanceKey()).toBe(KEY);
+  expect(open).toHaveBeenCalledWith(`/api/mailbox/in/m1/RMS_Express_Form_ICS213_Initial_Viewer.xml?rendertohtml=true&in-reply-to=in%2Fm1&forminstance=${KEY}`);
+  expect(poll).toHaveBeenCalledWith(KEY);
+  vi.unstubAllGlobals();
+});
+
+test('a reply form whose key the server refuses does not open', async () => {
+  vi.useRealTimers();
+  const xml = '<RMS_Express_Form><form_parameters><reply_template>ICS213_Reply.txt</reply_template></form_parameters></RMS_Express_Form>';
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(xml)));
+  const open = vi.fn();
+  vi.stubGlobal('open', open);
+  register.mockRejectedValueOnce(new Error('refused'));
+  await replyFormFor(formMsg('RMS_Express_Form_ICS213_Initial_Viewer.xml'));
+  expect(open).not.toHaveBeenCalled();
+  expect(formInstanceKey()).toBeNull();
   vi.unstubAllGlobals();
 });
 

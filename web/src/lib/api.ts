@@ -124,6 +124,9 @@ export const coordsToLocator = (lat: number, lon: number) => json<{ locator: str
 // Forms
 export const formCatalog = () => json<unknown>('/api/formcatalog');
 export const formsUpdate = () => json<unknown>('/api/formsUpdate', req('POST'));
+// registerFormInstance asks the server for a key to open a form under;
+// /api/form takes a form's post only under a key registered here.
+export const registerFormInstance = () => json<{ key: string }>('/api/forminstance', req('POST'));
 export const pollForm = (key: string) => json<Record<string, unknown>>(`/api/form?forminstance=${enc(key)}`);
 
 // Winlink account and release check
