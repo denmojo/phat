@@ -18,8 +18,15 @@ notice or needs to act on. Longer notes for each version are on the
 - Security: a Winlink form, an attached HTML file or another web page open
   in the browser can no longer post mail, delete or move messages, save
   settings or make other changes through Phat's web port. Phat refuses
-  such cross-site requests. Forms still post their data. Connect and
-  disconnect still answer a plain link, as before. Ported from Pat v1.1.0.
+  such cross-site requests. Forms still post their data. Ported from Pat
+  v1.1.0.
+- Changed: `/api/connect` and `/api/disconnect` still accept GET, except
+  that a GET started from another website, by a link or an image, is now
+  refused, so no other site can start or stop a session. Bookmarks, curl,
+  scripts and an older Phat relaying through this one are unaffected.
+- Security: a web page can no longer fill Phat's memory by posting to the
+  form route under many names. Phat keeps the last eight posted forms, up
+  to 10 MB each.
 - Security: a form or an attached HTML file can no longer read Phat's
   answers to its requests. Ported from Pat v1.1.0.
 - Fixed: a form that took more than about two minutes to fill in failed on
