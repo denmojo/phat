@@ -168,6 +168,10 @@ func (m *Manager) PostFormDataHandler(mboxRoot string) http.HandlerFunc {
 			log.Printf("missing forminstance key %s %s", templatePath, r.URL)
 			return
 		}
+		// Phat: this route is exempt from the cross-origin check and the
+		// key comes from the URL, so any web page can post here under keys
+		// it picks. Bound the body; storePostedFormData bounds the count.
+		r.Body = http.MaxBytesReader(w, r.Body, maxPostedFormBytes)
 
 		var formValues, promptResponses map[string]string
 		switch contentType := r.Header.Get("Content-Type"); {
@@ -249,9 +253,7 @@ func (m *Manager) PostFormDataHandler(mboxRoot string) http.HandlerFunc {
 		}
 
 		// Save the result for the front-end to retrieve
-		m.postedFormData.mu.Lock()
-		m.postedFormData.m[formInstanceKey] = msg
-		m.postedFormData.mu.Unlock()
+		m.storePostedFormData(formInstanceKey, msg)
 		m.cleanupOldFormData()
 
 		_, _ = io.WriteString(w, "<script>window.close()</script>")
@@ -790,6 +792,37 @@ func (m *Manager) getFormsVersion() string {
 		return r
 	}, str)
 	return str
+}
+
+// Phat: limits on what POST /api/form keeps in memory. A composer waits
+// on one form at a time, so a few entries cover several open composers;
+// the cap stops a web page from filling memory with posts under fresh
+// keys. A posted form is text, far below the byte limit.
+const (
+	maxPostedForms     = 8
+	maxPostedFormBytes = 10 << 20
+)
+
+// storePostedFormData keeps msg under key for the composer to collect.
+// When that makes more than maxPostedForms entries, the oldest others are
+// dropped; the entry just stored is always kept.
+func (m *Manager) storePostedFormData(key string, msg Message) {
+	m.postedFormData.mu.Lock()
+	defer m.postedFormData.mu.Unlock()
+	m.postedFormData.m[key] = msg
+	for len(m.postedFormData.m) > maxPostedForms {
+		oldest := ""
+		for k, v := range m.postedFormData.m {
+			if k == key {
+				continue
+			}
+			if oldest == "" || v.submitted.Before(m.postedFormData.m[oldest].submitted) {
+				oldest = k
+			}
+		}
+		debug.Printf("dropping posted form data (%q): more than %d held", oldest, maxPostedForms)
+		delete(m.postedFormData.m, oldest)
+	}
 }
 
 func (m *Manager) cleanupOldFormData() {
