@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { type Release, checkNewVersion, ignoreVersion, remindLater } from '../../lib/version';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
+import './VersionDialog.css';
 
 // versionOffer holds a newer release to tell the user about.
 export const versionOffer = signal<Release | null>(null);
@@ -28,6 +29,13 @@ export function VersionDialog() {
       )}>
       <div class="dialog-pad">
         <p>{`Version ${r.version} is available.`}</p>
+        {r.notice ? (
+          <section class="vd-notice" aria-labelledby="vd-notice-label">
+            <h3 id="vd-notice-label">Before you upgrade</h3>
+            {/* Release notes come from GitHub: shown as a text node, never as HTML. */}
+            <div class="vd-notice-text">{r.notice}</div>
+          </section>
+        ) : null}
         <p><a href={r.release_url} target="_blank" rel="noopener">View release details</a></p>
       </div>
     </Dialog>

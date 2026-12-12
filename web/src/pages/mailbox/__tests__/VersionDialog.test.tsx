@@ -47,3 +47,41 @@ test('the startup check offers a newer release', async () => {
   offerNewVersion();
   await waitFor(() => expect(versionOffer.value).toEqual(r));
 });
+
+test('with no notice the dialog shows no notice section', () => {
+  render(<VersionDialog />);
+  expect(screen.queryByText('Before you upgrade')).toBeNull();
+  expect(document.querySelector('.vd-notice')).toBeNull();
+});
+
+test('a notice shows under the version line as text with its line breaks', () => {
+  versionOffer.value = { ...r, notice: '- Reopen open forms.\n- Back up first.' };
+  render(<VersionDialog />);
+  expect(screen.getByRole('heading', { name: 'Before you upgrade' })).toBeInTheDocument();
+  const text = document.querySelector('.vd-notice-text') as HTMLElement;
+  expect(text.textContent).toBe('- Reopen open forms.\n- Back up first.');
+  expect(text.children).toHaveLength(0);
+  const version = screen.getByText('Version 0.2.0 is available.');
+  expect(version.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('a notice holding HTML and a script is shown as characters and nothing runs', () => {
+  const ran = vi.fn();
+  (window as unknown as { __ran: () => void }).__ran = ran;
+  const notice = '<script>window.__ran()</script><img src=x onerror="window.__ran()"><b>bold</b>';
+  versionOffer.value = { ...r, notice };
+  render(<VersionDialog />);
+  const text = document.querySelector('.vd-notice-text') as HTMLElement;
+  expect(text.textContent).toBe(notice);
+  expect(text.children).toHaveLength(0);
+  expect(document.querySelector('.vd-notice script, .vd-notice img, .vd-notice b')).toBeNull();
+  expect(ran).not.toHaveBeenCalled();
+});
+
+test('the buttons behave as before when there is a notice', () => {
+  versionOffer.value = { ...r, notice: 'Back up first.' };
+  render(<VersionDialog />);
+  fireEvent.click(screen.getByRole('button', { name: 'Ignore this version' }));
+  expect(localStorage.getItem('pat_ignored_version')).toBe('0.2.0');
+  expect(versionOffer.value).toBeNull();
+});

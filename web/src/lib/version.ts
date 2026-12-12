@@ -3,7 +3,8 @@
 // for a version the user chose to ignore.
 import * as api from './api';
 
-export type Release = { version: string; release_url: string };
+// notice is the release's "Before you upgrade" text, plain text to show as-is.
+export type Release = { version: string; release_url: string; notice?: string };
 
 const SNOOZE_MS = 72 * 60 * 60 * 1000;
 

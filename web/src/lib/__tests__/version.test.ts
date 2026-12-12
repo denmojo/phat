@@ -46,3 +46,14 @@ test('a failed check offers nothing and does not throw', async () => {
   check.mockRejectedValue(new Error('offline'));
   expect(await checkNewVersion()).toBeNull();
 });
+
+test('a release notice is passed through as given', async () => {
+  const withNotice = { ...release, notice: '<script>x()</script>\n- Back up first.' };
+  check.mockResolvedValue(withNotice);
+  expect(await checkNewVersion()).toEqual(withNotice);
+});
+
+test('a release without a notice has none', async () => {
+  check.mockResolvedValue(release);
+  expect((await checkNewVersion())?.notice).toBeUndefined();
+});
