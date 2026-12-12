@@ -83,3 +83,10 @@ test('download follows a link to the download URL, leaving the page where it is'
   expect(document.querySelector('a[href^="/api/messages/download"]')).toBeNull();
   spy.mockRestore();
 });
+
+test('pollForm asks for the form by its forminstance key', async () => {
+  stub(200, { msg_body: 'x' });
+  await api.pollForm('12 34');
+  expect(calls[0]!.url).toBe('/api/form?forminstance=12%2034');
+  expect(calls[0]!.init?.method ?? 'GET').toBe('GET');
+});

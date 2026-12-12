@@ -15,6 +15,7 @@ import * as api from '../../../lib/api';
 import * as store from '../store';
 import { Composer, compose, editAsNew, editDraft, editOutbox, forward, reply } from '../Composer';
 import type { Message } from '../../../lib/types';
+import { formInstanceKey, startFormPolling } from '../../../lib/forms';
 
 const msg: Message = {
   MID: 'm1', Folder: 'in', From: { Addr: 'EOC-1' }, To: [{ Addr: 'N0CALL' }, { Addr: 'N5CALL' }], Cc: [{ Addr: 'EOC-1' }, { Addr: 'N6CALL' }],
@@ -91,6 +92,7 @@ test('Send with an empty body and subject posts the defaults, a date, and closes
   expect(Number.isNaN(Date.parse(String(f.get('date'))))).toBe(false);
   expect(f.get('in_reply_to')).toBeNull();
   expect(f.get('p2ponly')).toBeNull();
+  expect(f.get('forminstance')).toBeNull();
   await waitFor(() => expect(store.composerOpen.value).toBe(false));
 });
 
@@ -105,6 +107,19 @@ test('Send carries attachments, the reply reference and P2P only', async () => {
   expect((f.getAll('files') as File[]).map((x) => x.name)).toEqual(['a.txt', 'b.txt']);
   expect(f.get('in_reply_to')).toBe('in/m1');
   expect(f.get('p2ponly')).toBe('on');
+});
+
+test('Send carries the forminstance key while a form is open, so the server attaches its files', async () => {
+  compose();
+  const key = startFormPolling();
+  render(<Composer />);
+  store.draft.value = { ...store.draft.value, to: ['EOC-1'] };
+  fireEvent.click(await screen.findByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(api.send).toHaveBeenCalled());
+  expect(sent().get('forminstance')).toBe(key);
+  // Closing the composer after the send forgets the key.
+  await waitFor(() => expect(store.composerOpen.value).toBe(false));
+  expect(formInstanceKey()).toBeNull();
 });
 
 test('picked files accumulate across picks and each can be removed', async () => {

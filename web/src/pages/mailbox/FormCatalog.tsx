@@ -73,8 +73,8 @@ export function FormCatalog({ open, onClose }: { open: boolean; onClose: () => v
 
   const choose = (x: Form) => {
     const ref = draft.value.inReplyTo;
-    startFormPolling();
-    window.open(`/api/forms?template=${encodeURIComponent(x.template_path)}${ref ? `&in-reply-to=${encodeURIComponent(ref)}` : ''}`);
+    const key = startFormPolling();
+    window.open(`/api/forms?template=${encodeURIComponent(x.template_path)}${ref ? `&in-reply-to=${encodeURIComponent(ref)}` : ''}&forminstance=${encodeURIComponent(key)}`);
     onClose();
   };
 

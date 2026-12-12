@@ -1,4 +1,4 @@
-import { mount, parseTemplate } from '../template';
+import { mount, parseTemplate, submitTemplate } from '../template';
 
 const FIXTURE = [
   'Def: Name=<Ask Your name,UP>',
@@ -133,4 +133,13 @@ test('Cancel closes the window', async () => {
   await mount(app, '?template=x.txt');
   (Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Cancel') as HTMLButtonElement).click();
   expect(close).toHaveBeenCalled();
+});
+
+// A text template opened from the composer reaches this page by a redirect
+// from /api/forms that keeps the forminstance key in the query; the post
+// must carry it, or the server cannot tie the answers to the composer.
+test('submit posts to /api/form with the page query, forminstance included', async () => {
+  const state = parseTemplate(FIXTURE);
+  await submitTemplate(state, '?template=Phat%20Test%2FCheck-in.txt&in-reply-to=in%2FABC&forminstance=123456');
+  expect(fetchMock).toHaveBeenCalledWith('/api/form?template=Phat+Test%2FCheck-in.txt&in-reply-to=in%2FABC&forminstance=123456', expect.objectContaining({ method: 'POST' }));
 });

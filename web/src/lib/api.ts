@@ -123,7 +123,7 @@ export const coordsToLocator = (lat: number, lon: number) => json<{ locator: str
 // Forms
 export const formCatalog = () => json<unknown>('/api/formcatalog');
 export const formsUpdate = () => json<unknown>('/api/formsUpdate', req('POST'));
-export const pollForm = () => json<Record<string, unknown>>('/api/form');
+export const pollForm = (key: string) => json<Record<string, unknown>>(`/api/form?forminstance=${enc(key)}`);
 
 // Winlink account and release check
 export const recoveryEmail = () => json<{ recovery_email: string }>('/api/winlink-account/password-recovery-email');

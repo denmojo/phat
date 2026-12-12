@@ -18,6 +18,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/preact';
 import * as api from '../../../lib/api';
 import * as store from '../store';
 import { FormCatalog } from '../FormCatalog';
+import { formInstanceKey, stopFormPolling } from '../../../lib/forms';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -25,7 +26,10 @@ beforeEach(() => {
   store.draft.value = { ...store.emptyDraft(), inReplyTo: 'in/m1' };
   vi.stubGlobal('open', vi.fn());
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  stopFormPolling();
+  vi.unstubAllGlobals();
+});
 
 test('lists folders that hold forms, and a filter narrows to matching forms', async () => {
   render(<FormCatalog open onClose={() => {}} />);
@@ -43,8 +47,10 @@ test('choosing a form opens it with the reply reference and closes the catalog',
   render(<FormCatalog open onClose={onClose} />);
   fireEvent.click(await screen.findByText('ICS USA Forms'));
   fireEvent.click(screen.getByRole('button', { name: 'ICS213 General Message' }));
-  expect(window.open).toHaveBeenCalledWith('/api/forms?template=ICS%20USA%20Forms%2FICS213.txt&in-reply-to=in%2Fm1');
-  expect(document.cookie).toMatch(/forminstance=\d+/);
+  const key = formInstanceKey();
+  expect(key).toMatch(/^\d+$/);
+  expect(window.open).toHaveBeenCalledWith(`/api/forms?template=ICS%20USA%20Forms%2FICS213.txt&in-reply-to=in%2Fm1&forminstance=${key}`);
+  expect(api.pollForm).toHaveBeenCalledWith(key);
   expect(onClose).toHaveBeenCalled();
 });
 

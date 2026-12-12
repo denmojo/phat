@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'preact/hooks';
 import { FileText, Maximize2, Minus, Paperclip, Save, Send, X } from 'lucide-preact';
 import * as api from '../../lib/api';
-import { replyFormFor, stopFormPolling } from '../../lib/forms';
+import { formInstanceKey, replyFormFor, stopFormPolling } from '../../lib/forms';
 import type { Message } from '../../lib/types';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
@@ -150,6 +150,9 @@ function formFor(cur: Draft, sending: boolean): FormData {
   form.append('date', new Date().toJSON());
   if (cur.inReplyTo) form.append('in_reply_to', cur.inReplyTo);
   if (cur.p2pOnly) form.append('p2ponly', 'on');
+  // A form filled in for this message has files the server attaches by key.
+  const key = formInstanceKey();
+  if (key) form.append('forminstance', key);
   return form;
 }
 

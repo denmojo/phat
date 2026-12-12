@@ -1,13 +1,17 @@
 // Winlink forms open in their own tab and post back to the server; the
-// composer polls for the result and fills itself in. The forminstance
-// cookie ties the posted form to this composer, and the server attaches
-// the form's files on send by the same cookie.
+// composer polls for the result and fills itself in. The forminstance key
+// ties the posted form to this composer. It travels in the URL that opens
+// the form, in the poll, and in the composer's send, where the server
+// attaches the form's files by it. It is not a cookie: a form runs in a
+// sandbox, so its post is cross-site, and the browser stops sending a
+// SameSite=Lax cookie with it after about two minutes.
 import * as api from './api';
 import type { Message } from './types';
 import { composerOpen, draft } from '../pages/mailbox/store';
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let polling = false;
+let key: string | null = null;
 
 const split = (s: string) => s.split(/[ ;,]/).filter(Boolean);
 
@@ -18,25 +22,34 @@ export function formName(file: string): string | null {
   return m ? m[1]! : null;
 }
 
-export function startFormPolling(): void {
+// formInstanceKey is the key of the form this composer waits for, or null
+// when no form is open.
+export function formInstanceKey(): string | null {
+  return key;
+}
+
+// startFormPolling starts waiting for a new form and returns its key, for
+// the caller to put in the URL that opens the form.
+export function startFormPolling(): string {
   stopFormPolling();
-  document.cookie = `forminstance=${Math.floor(Math.random() * 1e9)};path=/;max-age=86400`;
+  key = String(Math.floor(Math.random() * 1e9));
   polling = true;
   void poll();
+  return key;
 }
 
 export function stopFormPolling(): void {
   if (timer) clearTimeout(timer);
   timer = null;
   polling = false;
-  document.cookie = 'forminstance=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
+  key = null;
 }
 
 async function poll(): Promise<void> {
-  if (!polling || !composerOpen.value) return;
+  if (!polling || !composerOpen.value || key === null) return;
   let data: Record<string, unknown>;
   try {
-    data = await api.pollForm();
+    data = await api.pollForm(key);
   } catch {
     // Nothing posted yet.
     if (polling && composerOpen.value) timer = setTimeout(() => void poll(), 1000);
@@ -69,6 +82,6 @@ export async function replyFormFor(msg: Message): Promise<void> {
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
   const tmpl = doc.evaluate('/RMS_Express_Form/form_parameters/reply_template', doc, null, XPathResult.STRING_TYPE, null);
   if (!tmpl.stringValue) return;
-  startFormPolling();
-  window.open(`${api.attachmentUrl(msg.Folder, msg.MID, file.Name, true)}&in-reply-to=${encodeURIComponent(`${msg.Folder}/${msg.MID}`)}`);
+  const key = startFormPolling();
+  window.open(`${api.attachmentUrl(msg.Folder, msg.MID, file.Name, true)}&in-reply-to=${encodeURIComponent(`${msg.Folder}/${msg.MID}`)}&forminstance=${encodeURIComponent(key)}`);
 }
