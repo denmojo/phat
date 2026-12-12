@@ -6,7 +6,7 @@ notice or needs to act on. Longer notes for each version are on the
 [Pat](https://github.com/la5nta/pat); Pat's own history is in
 `debian/changelog`.
 
-## 0.1.9 (2026-12-11)
+## 0.1.9 (2026-12-12)
 
 - Added: the new-version dialog shows the release's "Before you upgrade"
   notes, when a release has them.
