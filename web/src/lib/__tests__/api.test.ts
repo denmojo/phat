@@ -90,3 +90,13 @@ test('pollForm asks for the form by its forminstance key', async () => {
   expect(calls[0]!.url).toBe('/api/form?forminstance=12%2034');
   expect(calls[0]!.init?.method ?? 'GET').toBe('GET');
 });
+
+test('connect and disconnect send POST, with their values in the query', async () => {
+  stub(200, { NumReceived: 0 });
+  await api.connect('telnet://N0CALL:CMSTelnet@cms.example:8772/wl2k', true);
+  await api.disconnect(true);
+  expect(calls.map((c) => [c.init?.method, c.url])).toEqual([
+    ['POST', '/api/connect?url=telnet%3A%2F%2FN0CALL%3ACMSTelnet%40cms.example%3A8772%2Fwl2k&via=pat'],
+    ['POST', '/api/disconnect?dirty=true'],
+  ]);
+});

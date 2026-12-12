@@ -76,7 +76,9 @@ func (r *patRelay) forward(w http.ResponseWriter, req *http.Request, path string
 		http.Error(w, "connect_via points back at this Phat", http.StatusLoopDetected)
 		return
 	}
-	out, err := http.NewRequestWithContext(req.Context(), http.MethodGet, r.endpoint(path, q), nil)
+	// POST suits every Pat: v1.1.0 takes only POST here, earlier releases
+	// take any method, and all of them read the query through FormValue.
+	out, err := http.NewRequestWithContext(req.Context(), http.MethodPost, r.endpoint(path, q), nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

@@ -21,21 +21,58 @@ type fakePat struct {
 	mu         sync.Mutex
 	connectURL string
 	dirty      string
+	method     string      // method of the last connect or disconnect
+	header     http.Header // headers of the last connect or disconnect
 	received   []map[string]json.RawMessage
 	sock       chan *websocket.Conn
 }
 
-func newFakePat(t *testing.T) *fakePat {
+// patRule is how a stand-in Pat routes /api/connect and /api/disconnect.
+type patRule struct {
+	name     string
+	postOnly bool
+}
+
+var (
+	// patV101 is Pat v1.0.1 and earlier: both routes take any method.
+	patV101 = patRule{name: "Pat v1.0.1", postOnly: false}
+	// patV110 is Pat v1.1.0: both routes take POST only, 405 otherwise.
+	patV110  = patRule{name: "Pat v1.1.0", postOnly: true}
+	patRules = []patRule{patV101, patV110}
+)
+
+func newFakePat(t *testing.T) *fakePat { return newFakePatWith(t, patV101) }
+
+func newFakePatWith(t *testing.T, rule patRule) *fakePat {
 	t.Helper()
 	p := &fakePat{sock: make(chan *websocket.Conn, 1)}
 	mux := http.NewServeMux()
+	// record notes the request and reports whether the rule lets it in.
+	record := func(w http.ResponseWriter, r *http.Request) bool {
+		p.mu.Lock()
+		p.method = r.Method
+		p.header = r.Header.Clone()
+		p.mu.Unlock()
+		if rule.postOnly && r.Method != http.MethodPost {
+			http.Error(w, "405 method not allowed", http.StatusMethodNotAllowed)
+			return false
+		}
+		return true
+	}
 	mux.HandleFunc("/api/connect", func(w http.ResponseWriter, r *http.Request) {
+		if !record(w, r) {
+			return
+		}
 		p.mu.Lock()
 		p.connectURL = r.FormValue("url")
 		p.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"NumReceived":2}`))
 	})
 	mux.HandleFunc("/api/disconnect", func(w http.ResponseWriter, r *http.Request) {
+		if !record(w, r) {
+			return
+		}
 		p.mu.Lock()
 		p.dirty = r.FormValue("dirty")
 		p.mu.Unlock()
@@ -134,39 +171,86 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// The relay sends POST, with url and dirty in the query string. Pat
+// v1.0.1 and earlier take any method and Pat v1.1.0 takes POST only; both
+// read the values through FormValue, so one request suits every Pat.
 func TestRelayConnectGoesToPat(t *testing.T) {
-	p := newFakePat(t)
-	h, _ := newTestHandler(t)
-	r, err := newPatRelay(p.srv.URL, h.wsHub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.wsHub.relay = r
+	for _, rule := range patRules {
+		t.Run(rule.name, func(t *testing.T) {
+			p := newFakePatWith(t, rule)
+			h, _ := newTestHandler(t)
+			r, err := newPatRelay(p.srv.URL, h.wsHub)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.wsHub.relay = r
 
-	rec, body := do(t, h, "GET", "/api/connect?via=pat&url="+"telnet%3A%2F%2FN0CALL%3ACMSTelnet%40cms.example%3A8772%2Fwl2k", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, body)
-	}
-	if got := strings.TrimSpace(string(body)); got != `{"NumReceived":2}` {
-		t.Fatalf("body %q, want Pat's", got)
-	}
-	if p.connectURL != "telnet://N0CALL:CMSTelnet@cms.example:8772/wl2k" {
-		t.Fatalf("Pat got url %q", p.connectURL)
+			// Phat's route still takes GET; the relay turns it into a POST.
+			rec, body := do(t, h, "GET", "/api/connect?via=pat&url="+"telnet%3A%2F%2FN0CALL%3ACMSTelnet%40cms.example%3A8772%2Fwl2k", nil)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", rec.Code, body)
+			}
+			if got := strings.TrimSpace(string(body)); got != `{"NumReceived":2}` {
+				t.Fatalf("body %q, want Pat's", got)
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+				t.Errorf("Content-Type %q, want Pat's", ct)
+			}
+			if p.method != http.MethodPost {
+				t.Errorf("Pat got %s, want POST", p.method)
+			}
+			if p.connectURL != "telnet://N0CALL:CMSTelnet@cms.example:8772/wl2k" {
+				t.Fatalf("Pat got url %q", p.connectURL)
+			}
+		})
 	}
 }
 
 func TestRelayDisconnectGoesToPat(t *testing.T) {
-	p := newFakePat(t)
-	h, pat, out := relayed(t, p)
-	_ = pat.WriteJSON(map[string]any{"Status": map[string]any{"connected": true}})
-	next(t, out, "Status")
+	for _, rule := range patRules {
+		for _, dirty := range []string{"true", "false"} {
+			t.Run(rule.name+" dirty="+dirty, func(t *testing.T) {
+				p := newFakePatWith(t, rule)
+				h, pat, out := relayed(t, p)
+				_ = pat.WriteJSON(map[string]any{"Status": map[string]any{"connected": true}})
+				next(t, out, "Status")
 
-	rec, _ := do(t, h, "POST", "/api/disconnect?dirty=true", nil)
-	if p.dirty != "true" {
-		t.Fatalf("Pat got dirty=%q", p.dirty)
+				rec, body := do(t, h, "POST", "/api/disconnect?dirty="+dirty, nil)
+				if p.method != http.MethodPost {
+					t.Errorf("Pat got %s, want POST", p.method)
+				}
+				if p.dirty != dirty {
+					t.Fatalf("Pat got dirty=%q, want %q", p.dirty, dirty)
+				}
+				if rec.Code != http.StatusBadRequest || strings.TrimSpace(string(body)) != "{}" {
+					t.Fatalf("got %d %q, want Pat's 400 {} passed through", rec.Code, body)
+				}
+			})
+		}
 	}
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status %d, want Pat's 400 passed through", rec.Code)
+}
+
+// Pat v1.1.0 refuses unsafe cross-origin requests. A request with neither
+// Origin nor Sec-Fetch-Site is not a browser's, and its check lets it in.
+func TestRelaySendsNoCrossOriginHeaders(t *testing.T) {
+	p := newFakePatWith(t, patV110)
+	h, _ := newTestHandler(t)
+	r, _ := newPatRelay(p.srv.URL, h.wsHub)
+	h.wsHub.relay = r
+
+	// Even when the page's request carries them, they stay behind.
+	req := httptest.NewRequest("POST", "/api/connect?via=pat&url=x", nil)
+	req.Header.Set("Origin", "http://example.com")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	for _, name := range []string{"Origin", "Sec-Fetch-Site"} {
+		if v := p.header.Get(name); v != "" {
+			t.Errorf("relay sent %s: %q", name, v)
+		}
 	}
 }
 

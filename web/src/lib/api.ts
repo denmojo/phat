@@ -100,9 +100,10 @@ export const patChoice = () => json<PatChoice>('/api/pat-choice');
 export const answerPatChoice = (use: boolean) => call('/api/pat-choice', req('POST', { use }));
 export const status = () => json<Status>('/api/status');
 // connect runs a session; viaPat hands it to the Pat named in connect_via.
+// Both send POST, which Pat v1.1.0 requires and Phat accepts.
 export const connect = (url: string, viaPat = false) =>
-  json<{ NumReceived: number }>(`/api/connect?url=${enc(url)}${viaPat ? '&via=pat' : ''}`);
-export const disconnect = (dirty: boolean) => call(`/api/disconnect?dirty=${dirty}`);
+  json<{ NumReceived: number }>(`/api/connect?url=${enc(url)}${viaPat ? '&via=pat' : ''}`, req('POST'));
+export const disconnect = (dirty: boolean) => call(`/api/disconnect?dirty=${dirty}`, req('POST'));
 export const qsy = (transport: string, freq: number | string) => call('/api/qsy', req('POST', { transport, freq }));
 export const bandwidths = (mode: string) => json<{ mode: string; bandwidths: string[]; default?: string }>(`/api/bandwidths?mode=${enc(mode)}`);
 export function rmslist(params: { mode?: string; band?: string; prefix?: string }, forceDownload = false) {
