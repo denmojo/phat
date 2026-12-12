@@ -87,9 +87,6 @@ func TestSandboxHandlerCSP(t *testing.T) {
 	if strings.Contains(csp, "allow-same-origin") {
 		t.Errorf("Content-Security-Policy %q must not allow same-origin", csp)
 	}
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "null" {
-		t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, "null")
-	}
 }
 
 // Phat: Pat tests the middleware alone (above). This runs the same
@@ -151,5 +148,16 @@ func TestConnectAndDisconnectTakeGETAndPOST(t *testing.T) {
 				t.Errorf("disconnect: %d %q, want the handler's 400 {}", rec.Code, body)
 			}
 		})
+	}
+}
+
+// Phat: Pat dropped its Access-Control-Allow-Origin assertion with the
+// header. This holds the header gone, so a sandboxed form or attachment
+// cannot read API responses through fetch or XHR.
+func TestSandboxHandlerSetsNoAccessControlAllowOrigin(t *testing.T) {
+	rec := httptest.NewRecorder()
+	sandboxHandler(func(http.ResponseWriter, *http.Request) {})(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if got, ok := rec.Header()["Access-Control-Allow-Origin"]; ok {
+		t.Errorf("Access-Control-Allow-Origin = %q, want none", got)
 	}
 }
