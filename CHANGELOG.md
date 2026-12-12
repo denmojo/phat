@@ -10,6 +10,40 @@ notice or needs to act on. Longer notes for each version are on the
 
 - Changed: golang.org/x/net moves to v0.65.0, which fixes GO-2026-7051 and
   GO-2026-7052. Phat does not use either affected package from that module.
+- Fixed: connect through Pat (`connect_via`) works with Pat v1.1.0, which
+  refused Phat's connect and disconnect with 405. Phat now sends them as
+  POST, which Pat v1.1.0 and every earlier Pat release accept.
+- Security: a Winlink form, an attached HTML file or another web page open
+  in the browser can no longer post mail, delete or move messages, save
+  settings or make other changes through Phat's web port. Phat refuses
+  such cross-site requests. Forms still post their data. Connect and
+  disconnect still answer a plain link, as before. Ported from Pat v1.1.0.
+- Security: a form or an attached HTML file can no longer read Phat's
+  answers to its requests. Ported from Pat v1.1.0.
+- Fixed: a form that took more than about two minutes to fill in failed on
+  submit with "named cookie not present". Phat no longer uses a cookie to
+  match the form to the message being written. Ported from Pat v1.1.0.
+- Fixed: forms can save their data again, such as the "Save form data"
+  button on ICS-214A. Ported from Pat v1.1.0.
+- Fixed: forms that keep values in the browser's storage, such as the
+  Field Situation Report, stopped filling in position, date and time. They
+  work again, though the stored values last only while the form is open.
+  Ported from Pat v1.1.0.
+- Fixed: the ICS-213 form and others put the text `{var MsgSender}` into
+  the message instead of your call sign. Ported from Pat v1.1.0.
+- Fixed: forms that name the form server's address in a way other than the
+  two usual spellings now post back to Phat. Ported from Pat v1.1.0.
+- Fixed: when saving settings failed, the error came with a stray "OK"
+  after it. A failed connect had the same fault. Ported from Pat v1.1.0.
+- Fixed: the size up to which an outgoing message's form data is held in
+  memory was 10 KB, not the intended 10 MB. Ported from Pat v1.1.0.
+- Checked, with no change needed: Pat v1.1.0 stopped sending a message
+  whose attachment failed. Phat already refused it.
+- Checked, with no change needed: Pat v1.1.0 fixed replies built from a
+  text-only form, which lost the message being answered. Phat's template
+  page already finds it. A test now holds it to that.
+- Checked, with no change needed: Pat v1.1.0 fixed how its message list
+  escapes a message ID. Phat's list shows it as text.
 
 ## 0.1.8 (2026-12-05)
 
