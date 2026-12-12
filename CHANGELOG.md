@@ -20,13 +20,15 @@ notice or needs to act on. Longer notes for each version are on the
   settings or make other changes through Phat's web port. Phat refuses
   such cross-site requests. Forms still post their data. Ported from Pat
   v1.1.0.
-- Changed: `/api/connect` and `/api/disconnect` still accept GET, except
-  that a GET started from another website, by a link or an image, is now
-  refused, so no other site can start or stop a session. Bookmarks, curl,
-  scripts and an older Phat relaying through this one are unaffected.
+- Changed: `/api/connect` and `/api/disconnect` still accept GET. A request
+  to either, of any method, that the browser marks as coming from another
+  website is now refused: a link, an image or a script there can no longer
+  start or stop a session. Bookmarks, curl, scripts and an older Phat
+  relaying through this one send no such mark and are unaffected.
 - Security: a web page can no longer fill Phat's memory by posting to the
-  form route under many names. Phat keeps the last eight posted forms, up
-  to 10 MB each.
+  form route under many names. Phat keeps at most the last eight posted
+  forms. It refuses a post larger than 1 MB, and one whose message would
+  be kept as more than 4 MB, so posted forms hold at most 32 MB.
 - Security: a form or an attached HTML file can no longer read Phat's
   answers to its requests. Ported from Pat v1.1.0.
 - Fixed: a form that took more than about two minutes to fill in failed on
