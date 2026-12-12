@@ -288,7 +288,7 @@ func (h Handler) postDraftHandler(w http.ResponseWriter, r *http.Request) {
 // messageFromForm builds a message from the composer's form: recipients,
 // subject, body, attachments, P2P only and date. It does not validate.
 func (h Handler) messageFromForm(r *http.Request) (*fbb.Message, error) {
-	err := r.ParseMultipartForm(10 * (1024 ^ 2)) // 10Mb
+	err := r.ParseMultipartForm(10 << 20) // 10Mb
 	if err != nil {
 		if err := r.ParseForm(); err != nil {
 			return nil, HTTPError{err, http.StatusInternalServerError}
