@@ -10,6 +10,8 @@ notice or needs to act on. Longer notes for each version are on the
 
 - Changed: golang.org/x/net moves to v0.65.0, which fixes GO-2026-7051 and
   GO-2026-7052. Phat does not use either affected package from that module.
+- Security: Phat is built with Go 1.27.5, which fixes six known
+  vulnerabilities in the Go 1.27.4 standard library.
 - Fixed: connect through Pat (`connect_via`) works with Pat v1.1.0, which
   refused Phat's connect and disconnect with 405. Phat now sends them as
   POST, which Pat v1.1.0 and every earlier Pat release accept.
