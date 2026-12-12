@@ -774,8 +774,7 @@ func (m *Manager) fillFormTemplate(templatePath string, inReplyToMsg *fbb.Messag
 	data = replaceFormDest(data, formDestURL)
 
 	// Substitute insertion tags and variables
-	data = insertionTagReplacer(m, inReplyToMsg, templatePath, "{", "}")(data)
-	data = variableReplacer("{", "}", formVars)(data)
+	data = tagsAndVarsReplacer(m, inReplyToMsg, templatePath, "{", "}", formVars)(data)
 
 	// Install a Web Storage shim for the CSP sandbox's opaque origin (issue #561).
 	data = injectHeadScript(data, webStorageShim)

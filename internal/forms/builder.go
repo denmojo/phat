@@ -218,14 +218,15 @@ func (b messageBuilder) scanAndBuild(path string) (Message, error) {
 	}
 	defer f.Close()
 
-	replaceInsertionTags := insertionTagReplacer(b.FormsMgr, b.InReplyToMsg, path, "<", ">")
+	// Phat: tags and variables are replaced in one pass (see
+	// onePassReplacer); posted values are never expanded a second time.
+	replaceTagsAndVars := tagsAndVarsReplacer(b.FormsMgr, b.InReplyToMsg, path, "<", ">", b.FormValues)
 	refreshInsertionTags := func() {
-		replaceInsertionTags = insertionTagReplacer(b.FormsMgr, b.InReplyToMsg, path, "<", ">")
+		replaceTagsAndVars = tagsAndVarsReplacer(b.FormsMgr, b.InReplyToMsg, path, "<", ">", b.FormValues)
 	}
-	replaceVars := variableReplacer("<", ">", b.FormValues)
 	addFormValue := func(k, v string) {
 		b.FormValues[strings.ToLower(k)] = v
-		replaceVars = variableReplacer("<", ">", b.FormValues) // Refresh variableReplacer (rebuild regular expressions)
+		refreshInsertionTags() // Rebuild the replacer's regular expression
 		debug.Printf("Defined %q=%q", k, v)
 	}
 
@@ -237,8 +238,7 @@ func (b messageBuilder) scanAndBuild(path string) (Message, error) {
 		lineTmpl := scanner.Text()
 
 		// Insertion tags and variables
-		lineTmpl = replaceInsertionTags(lineTmpl)
-		lineTmpl = replaceVars(lineTmpl)
+		lineTmpl = replaceTagsAndVars(lineTmpl)
 
 		// Prompt responses already provided (from text template editor in frontend)
 		for search, replace := range b.PromptResponses {
@@ -315,14 +315,16 @@ func (b messageBuilder) scanAndBuild(path string) (Message, error) {
 			key, value = strings.TrimSpace(key), strings.TrimSpace(value)
 			addFormValue(key, value)
 		case "Subject", "Subj":
-			// Set the subject of the message
-			msg.Subject = strings.TrimSpace(value)
+			// Set the subject of the message. To, Cc and Subject are
+			// cloned: a trimmed substring would keep the whole line
+			// alive, and a posted form is held in memory by its size.
+			msg.Subject = strings.Clone(strings.TrimSpace(value))
 		case "To":
 			// Specify to whom the message is being sent
-			msg.To = strings.TrimSpace(value)
+			msg.To = strings.Clone(strings.TrimSpace(value))
 		case "Cc":
 			// Specify carbon copy addresses
-			msg.Cc = strings.TrimSpace(value)
+			msg.Cc = strings.Clone(strings.TrimSpace(value))
 		case "Readonly":
 			// Yes/No – Specify whether user can edit.
 			// TODO: Disable editing of body in composer?
@@ -380,6 +382,21 @@ func variableReplacer(tagStart, tagEnd string, vars map[string]string) func(stri
 
 // InsertionTagReplacer returns a function that replaces the fixed set of insertion tags with their corresponding values.
 func insertionTagReplacer(m *Manager, inReplyToMsg *fbb.Message, templatePath string, tagStart, tagEnd string) func(string) string {
+	return placeholderReplacer(tagStart, tagEnd, insertionTags(m, inReplyToMsg, templatePath))
+}
+
+// tagsAndVarsReplacer replaces insertion tags and variables in one pass,
+// so a tag's value (a replied-to message's body, say) is never searched
+// for variables, nor a variable's value for tags or other variables.
+func tagsAndVarsReplacer(m *Manager, inReplyToMsg *fbb.Message, templatePath string, tagStart, tagEnd string, vars map[string]string) func(string) string {
+	return onePassReplacer(
+		placeholders{tagStart + "Var ", tagEnd, vars},
+		placeholders{tagStart, tagEnd, insertionTags(m, inReplyToMsg, templatePath)},
+	)
+}
+
+// insertionTags returns the fixed set of insertion tags and their values.
+func insertionTags(m *Manager, inReplyToMsg *fbb.Message, templatePath string) map[string]string {
 	now := now()
 	validPos := "NO"
 	nowPos, err := m.gpsPos()
@@ -472,7 +489,7 @@ func insertionTagReplacer(m *Manager, inReplyToMsg *fbb.Message, templatePath st
 		}
 	}
 
-	return placeholderReplacer(tagStart, tagEnd, tags)
+	return tags
 }
 
 // xmlName returns the user-visible filename for the message attachment that holds the form instance values

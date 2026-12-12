@@ -41,3 +41,43 @@ func TestPlaceholderReplacer(t *testing.T) {
 		})
 	}
 }
+
+// A value that holds a placeholder is put in as it is, never expanded
+// again: posted form data can hold "<var other>", and expanding it again
+// would multiply its size by the other value's.
+func TestPlaceholderReplacerDoesNotExpandValues(t *testing.T) {
+	replace := placeholderReplacer("<Var ", ">", map[string]string{
+		"a": "<var b><var b>",
+		"b": "<var c>",
+		"c": "x",
+	})
+	// Every key order gives the same answer.
+	for i := 0; i < 50; i++ {
+		if got, want := replace("<var a>|<var b>|<var c>"), "<var b><var b>|<var c>|x"; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// Tags and variables go in one pass too: a tag's value (a replied-to
+// message's body) is not searched for variables, nor a variable's for tags.
+func TestOnePassReplacerAcrossKinds(t *testing.T) {
+	replace := onePassReplacer(
+		placeholders{"<Var ", ">", map[string]string{"v": "<Tag>", "w": "plain"}},
+		placeholders{"<", ">", map[string]string{"Tag": "<var w>"}},
+	)
+	if got, want := replace("<var v> <tag> <VAR   W> <unknown>"), "<Tag> <var w> plain <unknown>"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Keys are matched by case folding, as the old per-key patterns did; a
+// key that only folds to the posted name (long s for s) still matches.
+func TestOnePassReplacerFoldsCase(t *testing.T) {
+	replace := placeholderReplacer("<", ">", map[string]string{"MsgSender": "N0CALL"})
+	for _, in := range []string{"<msgsender>", "<MSGSENDER>", "<Mſgſender>"} {
+		if got := replace(in); got != "N0CALL" {
+			t.Errorf("%q gave %q, want N0CALL", in, got)
+		}
+	}
+}
