@@ -161,3 +161,50 @@ func TestSandboxHandlerSetsNoAccessControlAllowOrigin(t *testing.T) {
 		t.Errorf("Access-Control-Allow-Origin = %q, want none", got)
 	}
 }
+
+// Phat: connect and disconnect keep GET (Dennis, 2026-12-12), but a GET
+// the browser marks as coming from another origin is refused, by the rule
+// a POST meets. Dennis: "I like your middle path recommendation. Do it".
+func TestConnectAndDisconnectRefuseCrossOriginGET(t *testing.T) {
+	h, _ := newTestHandler(t)
+	tests := []struct {
+		name, method, secFetchSite, origin string
+		refused                            bool
+	}{
+		{"no browser headers (curl, script, relaying Phat)", http.MethodGet, "", "", false},
+		{"typed or bookmarked (Sec-Fetch-Site: none)", http.MethodGet, "none", "", false},
+		{"Phat's page", http.MethodGet, "same-origin", "", false},
+		{"another site", http.MethodGet, "cross-site", "", true},
+		{"a sibling site", http.MethodGet, "same-site", "", true},
+		{"older browser, foreign Origin", http.MethodGet, "", "http://evil.example", true},
+		{"older browser, matching Origin", http.MethodGet, "", "http://example.com", false},
+		{"sandboxed form (Origin: null)", http.MethodGet, "", "null", true},
+		{"HEAD from another site", http.MethodHead, "cross-site", "", true},
+		{"POST from another site", http.MethodPost, "cross-site", "", true},
+		{"POST with no browser headers", http.MethodPost, "", "", false},
+		{"POST from Phat's page", http.MethodPost, "same-origin", "", false},
+	}
+	for _, path := range []string{"/api/connect?url=", "/api/disconnect?dirty=false"} {
+		for _, tt := range tests {
+			t.Run(path+" "+tt.name, func(t *testing.T) {
+				req := httptest.NewRequest(tt.method, path, nil)
+				if tt.secFetchSite != "" {
+					req.Header.Set("Sec-Fetch-Site", tt.secFetchSite)
+				}
+				if tt.origin != "" {
+					req.Header.Set("Origin", tt.origin)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				// The handlers answer 500 (connect, no url) and 400
+				// (disconnect, no session) when they run.
+				if got := rec.Code == http.StatusForbidden; got != tt.refused {
+					t.Errorf("status %d, refused = %v, want %v", rec.Code, got, tt.refused)
+				}
+				if !tt.refused && rec.Code != http.StatusInternalServerError && rec.Code != http.StatusBadRequest {
+					t.Errorf("status %d, want the handler's answer", rec.Code)
+				}
+			})
+		}
+	}
+}

@@ -108,9 +108,11 @@ func NewHandler(app *app.App) *Handler {
 
 	// Pat v1.1.0 takes POST only on these two. Phat keeps GET as well for
 	// 0.1.9, so bookmarks, scripts and an older Phat relaying here keep
-	// working. The web page sends POST.
-	r.HandleFunc("/api/connect", h.ConnectHandler)
-	r.HandleFunc("/api/disconnect", h.DisconnectHandler)
+	// working, but holds a GET to the same cross-origin rule as a POST, so
+	// another web site cannot start or stop a session with a link or an
+	// image. The web page sends POST.
+	r.HandleFunc("/api/connect", sameOriginGET(csrf, h.ConnectHandler))
+	r.HandleFunc("/api/disconnect", sameOriginGET(csrf, h.DisconnectHandler))
 
 	r.HandleFunc("/api/starred", h.starredHandler).Methods("GET")
 	r.HandleFunc("/api/search", h.searchHandler).Methods("GET")
@@ -168,6 +170,28 @@ func NewHandler(app *app.App) *Handler {
 	r.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/ui", http.StatusFound) })
 
 	return h
+}
+
+// sameOriginGET refuses a GET (or HEAD) that the browser marks as coming
+// from another origin, with the rule CrossOriginProtection applies to a
+// POST: Sec-Fetch-Site same-origin or none passes, any other value is
+// refused, and without it an Origin must match the Host. A request with
+// neither header, such as curl, a script or a relaying Phat, passes.
+// CrossOriginProtection itself lets every GET through, so h is refused
+// here before it runs or relays anything to Pat. This is the middle path
+// Dennis chose on 2026-12-12: keep GET for 0.1.9, refuse it cross-site.
+func sameOriginGET(csrf *http.CrossOriginProtection, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			asPost := r.Clone(r.Context())
+			asPost.Method = http.MethodPost
+			if err := csrf.Check(asPost); err != nil {
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			}
+		}
+		h(w, r)
+	}
 }
 
 // appearance reads ui.appearance from the config file on disk, so a change
