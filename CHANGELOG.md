@@ -8,6 +8,8 @@ notice or needs to act on. Longer notes for each version are on the
 
 ## 0.1.9 (2026-12-11)
 
+- Added: the new-version dialog shows the release's "Before you upgrade"
+  notes, when a release has them.
 - Changed: golang.org/x/net moves to v0.65.0, which fixes GO-2026-7051 and
   GO-2026-7052. Phat does not use either affected package from that module.
 - Security: Phat is built with Go 1.27.5, which fixes six known
