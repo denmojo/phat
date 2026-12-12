@@ -6,6 +6,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -123,5 +125,106 @@ func TestPostedFormDataKeepsTheNewestPost(t *testing.T) {
 	}
 	if _, ok := m.GetPostedFormData("newest"); !ok {
 		t.Error("the form just posted was dropped")
+	}
+}
+
+// writeViewerForm writes a template that, like the standard Winlink forms,
+// has a display form, so a post builds an XML attachment as well as the
+// body, and uses the posted value in the body.
+func writeViewerForm(t *testing.T, dir string) {
+	t.Helper()
+	for name, content := range map[string]string{
+		"form.html":    `<html><body><form method="post" action="http://{FormServer}:{FormPort}"></form></body></html>`,
+		"view.html":    `<html><body>{var name}</body></html>`,
+		"template.txt": "Form: form.html,view.html\nMsg: <var name>\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func heldBytes(m *Manager) (n, total int) {
+	m.postedFormData.mu.RLock()
+	defer m.postedFormData.mu.RUnlock()
+	for k, v := range m.postedFormData.m {
+		total += postedFormSize(k, v)
+	}
+	return len(m.postedFormData.m), total
+}
+
+// A body under the limit can still build a far larger message: the value
+// is copied into the body and, XML-escaped, into the attachment, where
+// each '"' takes five bytes. Such a post is refused and nothing is kept.
+func TestPostFormDataHandlerRefusesAMessageThatGrowsPastTheLimit(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerForm(t, dir)
+	m := newTestManager(t, dir)
+	defer m.Close()
+	oldNow := now
+	now = time.Now
+	defer func() { now = oldNow }()
+
+	value := strings.Repeat(`"`, 900_000) // body well under maxPostedFormBytes
+	rec := postTestForm(t, m, dir, "quotes", value)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status %d, want 413; body: %.200s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "shorten the form's text") {
+		t.Errorf("error %q does not say what to do", rec.Body.String())
+	}
+	if n, _ := heldBytes(m); n != 0 {
+		t.Errorf("holding %d posted forms, want none", n)
+	}
+}
+
+// However the posts are shaped, what /api/form holds stays under the
+// stated bound: maxPostedForms entries of at most maxPostedFormStoredBytes.
+func TestPostedFormDataHoldsAtMostTheStatedBytes(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerForm(t, dir)
+	m := newTestManager(t, dir)
+	defer m.Close()
+	oldNow := now
+	now = time.Now
+	defer func() { now = oldNow }()
+
+	// Each of these builds to about 3.6 MB: just under the per-entry limit.
+	value := strings.Repeat(`"`, 600_000)
+	for i := 0; i < maxPostedForms+4; i++ {
+		if rec := postTestForm(t, m, dir, fmt.Sprintf("k%d", i), value); rec.Code != http.StatusOK {
+			t.Fatalf("post %d: %d %.200s", i, rec.Code, rec.Body.String())
+		}
+	}
+	n, total := heldBytes(m)
+	if n != maxPostedForms {
+		t.Errorf("holding %d posted forms, want %d", n, maxPostedForms)
+	}
+	if limit := maxPostedForms * maxPostedFormStoredBytes; total > limit {
+		t.Errorf("holding %d bytes, over the bound of %d", total, limit)
+	}
+	if total < maxPostedForms*3_000_000 {
+		t.Errorf("holding only %d bytes; the test no longer exercises the expansion", total)
+	}
+}
+
+// The security review's reproduction: posts of 10 MB of '"' through a
+// form with a display form held about 57 MB each. Now none is kept, and a
+// post that size is refused before it is built.
+func TestPostedFormDataRefusesTenMegabytesOfQuotes(t *testing.T) {
+	dir := t.TempDir()
+	writeViewerForm(t, dir)
+	m := newTestManager(t, dir)
+	defer m.Close()
+
+	value := strings.Repeat(`"`, 10_000_000)
+	for i := 0; i < 2; i++ {
+		rec := postTestForm(t, m, dir, fmt.Sprintf("e%d", i), value)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("post %d: status %d, want 400 from the body limit", i, rec.Code)
+		}
+	}
+	if n, total := heldBytes(m); n != 0 {
+		t.Errorf("holding %d posted forms (%d bytes), want none", n, total)
 	}
 }

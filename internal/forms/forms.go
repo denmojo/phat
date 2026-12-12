@@ -170,7 +170,8 @@ func (m *Manager) PostFormDataHandler(mboxRoot string) http.HandlerFunc {
 		}
 		// Phat: this route is exempt from the cross-origin check and the
 		// key comes from the URL, so any web page can post here under keys
-		// it picks. Bound the body; storePostedFormData bounds the count.
+		// it picks. Bound the body here, the built message below, and the
+		// count in storePostedFormData.
 		r.Body = http.MaxBytesReader(w, r.Body, maxPostedFormBytes)
 
 		var formValues, promptResponses map[string]string
@@ -249,6 +250,11 @@ func (m *Manager) PostFormDataHandler(mboxRoot string) http.HandlerFunc {
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			log.Printf("%s %s: %s", r.Method, r.URL.Path, err)
+			return
+		}
+
+		if size := postedFormSize(formInstanceKey, msg); size > maxPostedFormStoredBytes {
+			http.Error(w, fmt.Sprintf("form data too large: the message built from it is %d bytes, over Phat's limit of %d; shorten the form's text and submit again", size, maxPostedFormStoredBytes), http.StatusRequestEntityTooLarge)
 			return
 		}
 
@@ -796,12 +802,30 @@ func (m *Manager) getFormsVersion() string {
 
 // Phat: limits on what POST /api/form keeps in memory. A composer waits
 // on one form at a time, so a few entries cover several open composers;
-// the cap stops a web page from filling memory with posts under fresh
-// keys. A posted form is text, far below the byte limit.
+// the count cap stops a web page from filling memory with posts under
+// fresh keys. A posted form is text, far below either byte limit.
+//
+// The body limit alone does not bound an entry: the builder copies each
+// value into the message body wherever the template uses it, and again,
+// XML-escaped, into the form's XML attachment, where one '"' takes five
+// bytes. So the built message is measured too (postedFormSize), and one
+// over maxPostedFormStoredBytes is refused. At most maxPostedForms times
+// that is held.
 const (
-	maxPostedForms     = 8
-	maxPostedFormBytes = 10 << 20
+	maxPostedForms           = 8
+	maxPostedFormBytes       = 1 << 20
+	maxPostedFormStoredBytes = 4 << 20
 )
+
+// postedFormSize is the number of bytes msg holds under key: the key and
+// every text field and attachment.
+func postedFormSize(key string, msg Message) int {
+	n := len(key) + len(msg.To) + len(msg.Cc) + len(msg.Subject) + len(msg.Body)
+	for _, f := range msg.Attachments {
+		n += f.Size()
+	}
+	return n
+}
 
 // storePostedFormData keeps msg under key for the composer to collect.
 // When that makes more than maxPostedForms entries, the oldest others are
