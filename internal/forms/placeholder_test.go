@@ -81,3 +81,11 @@ func TestOnePassReplacerFoldsCase(t *testing.T) {
 		}
 	}
 }
+
+// Case and spacing inside a variable still match; unknown names stay.
+func TestVariableReplacerCaseSpacingAndUnknown(t *testing.T) {
+	replace := variableReplacer("<", ">", map[string]string{"name": "Ada"})
+	if got, want := replace("<VAR  name >|<var other>"), "Ada|<var other>"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

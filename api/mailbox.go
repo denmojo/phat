@@ -239,6 +239,10 @@ func (h Handler) postOutboundMessageHandler(w http.ResponseWriter, r *http.Reque
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// The form is sent; its key has done its job.
+	if key := r.PostFormValue("forminstance"); key != "" {
+		h.FormsManager().ReleaseFormInstance(key)
+	}
 
 	w.WriteHeader(http.StatusCreated)
 	var buf bytes.Buffer

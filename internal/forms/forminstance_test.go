@@ -48,6 +48,9 @@ func TestPostFormDataHandlerAcceptsFormInstanceQuery(t *testing.T) {
 	now = time.Now
 	defer func() { now = oldNow }()
 
+	// Phat: /api/form takes a post only under a key Phat's page registered
+	// through POST /api/forminstance, so the test registers this one.
+	m.registerFormInstanceKey("query-key")
 	req := httptest.NewRequest(http.MethodPost, "/api/form?template=template.txt&forminstance=query-key", &body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	rec := httptest.NewRecorder()

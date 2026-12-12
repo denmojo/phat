@@ -21,8 +21,10 @@ import (
 // key from the URL, so a web page can post under keys it picks. These hold
 // what one such page can make Phat keep.
 
+// postTestForm registers key, as Phat's page would, then posts value.
 func postTestForm(t *testing.T, m *Manager, dir, key, value string) *httptest.ResponseRecorder {
 	t.Helper()
+	m.registerFormInstanceKey(key)
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	if err := writer.WriteField("name", value); err != nil {
@@ -184,6 +186,8 @@ func TestPostFormDataHandlerRefusesAMessageThatGrowsPastTheLimit(t *testing.T) {
 
 // However the posts are shaped, what /api/form holds stays under the
 // stated bound: maxPostedForms entries of at most maxPostedFormStoredBytes.
+// Measured as live heap, not with postedFormSize, so a byte the count
+// misses still shows.
 func TestPostedFormDataHoldsAtMostTheStatedBytes(t *testing.T) {
 	dir := t.TempDir()
 	writeViewerForm(t, dir)
@@ -195,21 +199,27 @@ func TestPostedFormDataHoldsAtMostTheStatedBytes(t *testing.T) {
 
 	// Each of these builds to about 3.6 MB: just under the per-entry limit.
 	value := strings.Repeat(`"`, 600_000)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
 	for i := 0; i < maxPostedForms+4; i++ {
 		if rec := postTestForm(t, m, dir, fmt.Sprintf("k%d", i), value); rec.Code != http.StatusOK {
 			t.Fatalf("post %d: %d %.200s", i, rec.Code, rec.Body.String())
 		}
 	}
-	n, total := heldBytes(m)
-	if n != maxPostedForms {
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	if n, _ := heldBytes(m); n != maxPostedForms {
 		t.Errorf("holding %d posted forms, want %d", n, maxPostedForms)
 	}
-	if limit := maxPostedForms * maxPostedFormStoredBytes; total > limit {
-		t.Errorf("holding %d bytes, over the bound of %d", total, limit)
+	grew := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+	if limit := int64(maxPostedForms * maxPostedFormStoredBytes); grew > limit {
+		t.Errorf("live heap grew %d bytes, over the bound of %d", grew, limit)
 	}
-	if total < maxPostedForms*3_000_000 {
-		t.Errorf("holding only %d bytes; the test no longer exercises the expansion", total)
+	if grew < 20<<20 {
+		t.Errorf("live heap grew only %d bytes; the test no longer exercises the expansion", grew)
 	}
+	runtime.KeepAlive(value)
 }
 
 // The security review's reproduction: posts of 10 MB of '"' through a
@@ -243,8 +253,10 @@ func writeTemplate(t *testing.T, dir, content string) {
 	}
 }
 
+// postFields registers key, as Phat's page would, then posts fields.
 func postFields(t *testing.T, m *Manager, dir, key string, fields map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
+	m.registerFormInstanceKey(key)
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	for k, v := range fields {
@@ -279,7 +291,7 @@ func TestPostedFormDataDoesNotChainVariables(t *testing.T) {
 	}
 	var before, after runtime.MemStats
 	// Several tries, so any order of the fields is met.
-	for i := 0; i < 6; i++ {
+	for i := 0; i < 20; i++ {
 		runtime.ReadMemStats(&before)
 		rec := postFields(t, m, dir, fmt.Sprintf("c%d", i), fields)
 		runtime.ReadMemStats(&after)
@@ -308,7 +320,7 @@ func TestPostedFormDataKeepsOnlyTrimmedHeaders(t *testing.T) {
 	now = time.Now
 	defer func() { now = oldNow }()
 
-	fields := map[string]string{"s": "a" + strings.Repeat(" ", 900_000)}
+	fields := map[string]string{"s": "a" + strings.Repeat(" ", 1_000_000)}
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
@@ -323,8 +335,8 @@ func TestPostedFormDataKeepsOnlyTrimmedHeaders(t *testing.T) {
 	if n != maxPostedForms {
 		t.Fatalf("holding %d posted forms, want %d", n, maxPostedForms)
 	}
-	// Each entry counts a few bytes; held three 900 KB lines before.
-	if grew := int64(after.HeapAlloc) - int64(before.HeapAlloc); grew > int64(counted)+4<<20 {
+	// Each entry counts a few bytes; held three 1 MB lines before.
+	if grew := int64(after.HeapAlloc) - int64(before.HeapAlloc); grew > int64(counted)+1<<20 {
 		t.Errorf("heap grew %d bytes for %d bytes counted", grew, counted)
 	}
 }
@@ -353,6 +365,7 @@ func TestPostedFormDataDoesNotExpandVariablesInTags(t *testing.T) {
 	now = time.Now
 	defer func() { now = oldNow }()
 
+	m.registerFormInstanceKey("r1")
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	_ = writer.WriteField("zz", strings.Repeat("x", 1000))

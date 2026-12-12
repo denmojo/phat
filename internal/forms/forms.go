@@ -9,6 +9,8 @@ package forms
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -60,10 +62,18 @@ type Manager struct {
 	// browser tab, and has a unique instance cookie. This instance cookie
 	// is the key into the map, so that we can keep the values from
 	// different form authoring sessions separate from each other.
+	//
+	// Phat: the key is no cookie but a registered form instance key (see
+	// RegisterFormInstance); keys holds each live key and when it was
+	// registered. Only a registered key can store or read data here.
 	postedFormData struct {
-		mu sync.RWMutex
-		m  map[string]Message
+		mu   sync.RWMutex
+		m    map[string]Message
+		keys map[string]time.Time
 	}
+
+	// now is the clock for key registration and expiry; nil means time.Now.
+	now func() time.Time
 }
 
 func (m *Manager) SeqSet(v int) error {
@@ -118,6 +128,7 @@ func NewManager(conf Config) *Manager {
 		sequence: OpenSequence(conf.SequencePath),
 	}
 	retval.postedFormData.m = make(map[string]Message)
+	retval.postedFormData.keys = make(map[string]time.Time)
 	return retval
 }
 
@@ -168,10 +179,15 @@ func (m *Manager) PostFormDataHandler(mboxRoot string) http.HandlerFunc {
 			log.Printf("missing forminstance key %s %s", templatePath, r.URL)
 			return
 		}
-		// Phat: this route is exempt from the cross-origin check and the
-		// key comes from the URL, so any web page can post here under keys
-		// it picks. Bound the body here, the built message below, and the
-		// count in storePostedFormData.
+		// Phat: this route is exempt from the cross-origin check, so any
+		// web page can post here. Only a key Phat's page registered
+		// (RegisterFormInstance, behind the check) is taken, and the body
+		// is not read for any other. Then bound the body here, the built
+		// message below, and the count in storePostedFormData.
+		if !m.formInstanceRegistered(formInstanceKey) {
+			http.Error(w, "form instance key not registered; open the form from Phat's composer", http.StatusForbidden)
+			return
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxPostedFormBytes)
 
 		var formValues, promptResponses map[string]string
@@ -283,9 +299,14 @@ func (m *Manager) GetFormDataHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetPostedFormData is similar to GetFormDataHandler, but used when posting the form-based message to the outbox
+//
+// Phat: it finds data only under a registered key that has not expired.
 func (m *Manager) GetPostedFormData(key string) (Message, bool) {
 	m.postedFormData.mu.RLock()
 	defer m.postedFormData.mu.RUnlock()
+	if !m.liveLocked(key) {
+		return Message{}, false
+	}
 	v, ok := m.postedFormData.m[key]
 	return v, ok
 }
@@ -832,6 +853,10 @@ func postedFormSize(key string, msg Message) int {
 func (m *Manager) storePostedFormData(key string, msg Message) {
 	m.postedFormData.mu.Lock()
 	defer m.postedFormData.mu.Unlock()
+	if !m.liveLocked(key) {
+		// Released or dropped while the message was built.
+		return
+	}
 	m.postedFormData.m[key] = msg
 	for len(m.postedFormData.m) > maxPostedForms {
 		oldest := ""
@@ -846,6 +871,109 @@ func (m *Manager) storePostedFormData(key string, msg Message) {
 		debug.Printf("dropping posted form data (%q): more than %d held", oldest, maxPostedForms)
 		delete(m.postedFormData.m, oldest)
 	}
+}
+
+// Phat: form instance keys. /api/form must stay open to sandboxed forms,
+// which post cross-site, so it takes a post only under a key that Phat's
+// page registered through POST /api/forminstance, a route behind the
+// cross-origin check. Another web site can neither register a key nor
+// guess one (128 random bits).
+const (
+	maxFormInstances = 16
+	formInstanceTTL  = 24 * time.Hour
+)
+
+func (m *Manager) clock() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
+}
+
+// liveLocked reports whether key is registered and unexpired. The caller
+// holds postedFormData.mu.
+func (m *Manager) liveLocked(key string) bool {
+	at, ok := m.postedFormData.keys[key]
+	return ok && m.clock().Sub(at) < formInstanceTTL
+}
+
+func (m *Manager) formInstanceRegistered(key string) bool {
+	m.postedFormData.mu.RLock()
+	defer m.postedFormData.mu.RUnlock()
+	return m.liveLocked(key)
+}
+
+// RegisterFormInstance issues a new form instance key. It drops expired
+// keys first, then the oldest keys while maxFormInstances are live, each
+// with any data posted under it.
+func (m *Manager) RegisterFormInstance() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	key := hex.EncodeToString(b[:])
+	m.registerFormInstanceKey(key)
+	return key, nil
+}
+
+func (m *Manager) registerFormInstanceKey(key string) {
+	m.postedFormData.mu.Lock()
+	defer m.postedFormData.mu.Unlock()
+	keys := m.postedFormData.keys
+	for k := range keys {
+		if !m.liveLocked(k) {
+			delete(keys, k)
+			delete(m.postedFormData.m, k)
+		}
+	}
+	for len(keys) >= maxFormInstances {
+		oldest := ""
+		for k, at := range keys {
+			if oldest == "" || at.Before(keys[oldest]) {
+				oldest = k
+			}
+		}
+		delete(keys, oldest)
+		delete(m.postedFormData.m, oldest)
+	}
+	keys[key] = m.clock()
+}
+
+// LiveFormInstances is the number of registered, unexpired keys.
+func (m *Manager) LiveFormInstances() int {
+	m.postedFormData.mu.RLock()
+	defer m.postedFormData.mu.RUnlock()
+	n := 0
+	for k := range m.postedFormData.keys {
+		if m.liveLocked(k) {
+			n++
+		}
+	}
+	return n
+}
+
+// ReleaseFormInstance forgets key and any data posted under it.
+func (m *Manager) ReleaseFormInstance(key string) {
+	m.postedFormData.mu.Lock()
+	defer m.postedFormData.mu.Unlock()
+	delete(m.postedFormData.keys, key)
+	delete(m.postedFormData.m, key)
+}
+
+// RegisterFormInstanceHandler answers POST /api/forminstance with a new
+// key, as {"key": "..."}. The route must stay behind the cross-origin
+// check.
+func (m *Manager) RegisterFormInstanceHandler(w http.ResponseWriter, r *http.Request) {
+	key, err := m.RegisterFormInstance()
+	if err != nil {
+		log.Printf("registering a form instance key: %v", err)
+		http.Error(w, "could not make a form instance key", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Key string `json:"key"`
+	}{key})
 }
 
 func (m *Manager) cleanupOldFormData() {

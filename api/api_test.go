@@ -87,6 +87,10 @@ func TestSandboxHandlerCSP(t *testing.T) {
 	if strings.Contains(csp, "allow-same-origin") {
 		t.Errorf("Content-Security-Policy %q must not allow same-origin", csp)
 	}
+	// Phat: a form's URL carries its form instance key.
+	if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
+		t.Errorf("Referrer-Policy = %q, want no-referrer", got)
+	}
 }
 
 // Phat: Pat tests the middleware alone (above). This runs the same

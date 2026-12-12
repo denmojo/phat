@@ -154,6 +154,9 @@ func NewHandler(app *app.App) *Handler {
 	r.HandleFunc("/api/new-release-check", h.newReleaseCheckHandler).Methods("GET")
 
 	r.HandleFunc("/api/formcatalog", h.FormsManager().GetFormsCatalogHandler).Methods("GET")
+	// Phat: Phat's page registers a key here before it opens a form; this
+	// route is not covered by the /api/form bypass above.
+	r.HandleFunc("/api/forminstance", h.FormsManager().RegisterFormInstanceHandler).Methods("POST")
 	r.HandleFunc("/api/form", h.FormsManager().PostFormDataHandler(h.Mailbox().MBoxPath)).Methods("POST")
 	r.HandleFunc("/api/template", h.FormsManager().GetTemplateDataHandler(h.Mailbox().MBoxPath)).Methods("GET")
 	r.HandleFunc("/api/form", h.FormsManager().GetFormDataHandler).Methods("GET")
@@ -237,6 +240,9 @@ func sandboxHandler(h http.HandlerFunc) http.HandlerFunc {
 	}, " ")
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", csp)
+		// Phat: a form's URL carries its form instance key; keep it out of
+		// the Referer of anything the form loads from elsewhere.
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		h(w, r)
 	}
 }

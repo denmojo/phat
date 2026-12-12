@@ -57,7 +57,9 @@ func TestPostOutboundAttachesTheFormNamedByForminstance(t *testing.T) {
 		}
 	}
 
-	// The sandboxed form posts its data, cross-site, with the key in the URL.
+	// Phat's page registers a key, then the sandboxed form posts its data,
+	// cross-site, with the key in the URL.
+	k1 := registerKey(t, h)
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	// A form may attach text of its own; it reaches the message only
@@ -65,7 +67,7 @@ func TestPostOutboundAttachesTheFormNamedByForminstance(t *testing.T) {
 	_ = mw.WriteField("attached_text", "Shelter has two cots left.")
 	_ = mw.WriteField("attached_file", "shelter.txt")
 	mw.Close()
-	req := httptest.NewRequest("POST", "/api/form?template=template.txt&forminstance=k1", &buf)
+	req := httptest.NewRequest("POST", "/api/form?template=template.txt&forminstance="+k1, &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	req.Header.Set("Origin", "null")
@@ -86,7 +88,7 @@ func TestPostOutboundAttachesTheFormNamedByForminstance(t *testing.T) {
 		t.Fatalf("an unknown key still queued %d message(s)", len(out))
 	}
 
-	fields["forminstance"] = "k1"
+	fields["forminstance"] = k1
 	if rec := postForm(t, h, "/api/mailbox/out", fields, nil); rec.Code != 201 {
 		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
 	}
@@ -104,6 +106,11 @@ func TestPostOutboundAttachesTheFormNamedByForminstance(t *testing.T) {
 	}
 	if len(names) != 1 || names[0] != "shelter.txt" {
 		t.Errorf("queued message carries %v, want the form's shelter.txt", names)
+	}
+
+	// The send released the key: the form can no longer post under it.
+	if rec := postSandboxedForm(t, h, k1); rec.Code != 403 {
+		t.Errorf("post under a sent key: %d %s, want 403", rec.Code, rec.Body.String())
 	}
 }
 
