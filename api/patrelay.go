@@ -76,17 +76,9 @@ func (r *patRelay) forward(w http.ResponseWriter, req *http.Request, path string
 		http.Error(w, "connect_via points back at this Phat", http.StatusLoopDetected)
 		return
 	}
-	// POST suits every Pat: v1.1.0 takes only POST here, earlier releases
-	// take any method, and all of them read the query through FormValue.
-	out, err := http.NewRequestWithContext(req.Context(), http.MethodPost, r.endpoint(path, q), nil)
+	resp, err := r.post(req.Context(), path, q)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	out.Header.Set(relayHeader, "1")
-	resp, err := r.client.Do(out)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Pat isn't reachable at %s: %v", r.base, err), http.StatusBadGateway)
+		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
@@ -95,6 +87,45 @@ func (r *patRelay) forward(w http.ResponseWriter, req *http.Request, path string
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+}
+
+// post sends one request to Pat, marked as the relay's. POST suits every
+// Pat: v1.1.0 takes only POST here, earlier releases take any method, and
+// all of them read the query through FormValue.
+func (r *patRelay) post(ctx context.Context, path string, q url.Values) (*http.Response, error) {
+	out, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint(path, q), nil)
+	if err != nil {
+		return nil, err
+	}
+	out.Header.Set(relayHeader, "1")
+	resp, err := r.client.Do(out)
+	if err != nil {
+		return nil, fmt.Errorf("Pat isn't reachable at %s: %v", r.base, err)
+	}
+	return resp, nil
+}
+
+// ConnectThroughPat asks the Pat at connect_via to run a session to
+// connectURL and waits for it to end. Scheduled connects use it: a schedule
+// has no browser request for the relay to forward. It never dials directly.
+// The request carries via=pat, which Pat ignores, so a connect_via that
+// points back at a Phat meets the same loop guard as the page's connect.
+func ConnectThroughPat(ctx context.Context, connectVia, connectURL string) error {
+	r, err := newPatRelay(connectVia, nil)
+	if err != nil {
+		return err
+	}
+	log.Printf("Connecting through Pat at %s", r.base)
+	resp, err := r.post(ctx, "/api/connect", url.Values{"url": {connectURL}, "via": {"pat"}})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("Pat at %s answered %s: %s", r.base, resp.Status, strings.TrimSpace(string(body)))
+	}
+	return nil
 }
 
 // busy reports whether Pat is dialing or holds a session.
