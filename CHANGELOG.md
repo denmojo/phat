@@ -6,7 +6,7 @@ notice or needs to act on. Longer notes for each version are on the
 [Pat](https://github.com/la5nta/pat); Pat's own history is in
 `debian/changelog`.
 
-## 0.1.10 (unreleased)
+## 0.1.10 (2026-12-14)
 
 - Fixed: with Connect through Pat (`connect_via`) set, a scheduled connect
   now goes through Pat, the same as a connect from the Connect dialog.
