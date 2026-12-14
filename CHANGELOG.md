@@ -6,6 +6,17 @@ notice or needs to act on. Longer notes for each version are on the
 [Pat](https://github.com/la5nta/pat); Pat's own history is in
 `debian/changelog`.
 
+## 0.1.10 (unreleased)
+
+- Fixed: with Connect through Pat (`connect_via`) set, a scheduled connect
+  now goes through Pat, the same as a connect from the Connect dialog.
+  Before, every scheduled connect ran in Phat, which Winlink's production
+  servers refuse. A connect alias the job names is looked up in Phat's
+  aliases first. If Pat isn't running, the job is skipped and the log
+  says so; it never falls back to a direct connect. With the setting
+  empty, scheduled connects run in Phat as before. Settings, Schedule
+  says which way they go.
+
 ## 0.1.9 (2026-12-12)
 
 - Added: the new-version dialog shows the release's "Before you upgrade"
