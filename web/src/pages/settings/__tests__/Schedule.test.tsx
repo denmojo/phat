@@ -123,3 +123,17 @@ test('an untouched schedule saves back exactly as it was read', async () => {
   save();
   await waitFor(() => expect(api.saveConfig).toHaveBeenCalledWith({ ...base(sched), locator: 'FN31pr' }));
 });
+
+test('with connect_via set, the section says scheduled connects go through Pat', async () => {
+  mock(api.config).mockResolvedValue({ ...base(), connect_via: 'http://localhost:8080' });
+  render(<App />);
+  await screen.findByLabelText(/Callsign/);
+  expect(screen.getByText(/Scheduled connects go through Pat at http:\/\/localhost:8080, never directly/)).toBeTruthy();
+});
+
+test('with connect_via empty, the section says nothing about Pat', async () => {
+  mock(api.config).mockResolvedValue(base());
+  render(<App />);
+  await screen.findByLabelText(/Callsign/);
+  expect(screen.queryByText(/Scheduled connects go through Pat/)).toBeNull();
+});

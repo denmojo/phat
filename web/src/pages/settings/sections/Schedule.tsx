@@ -47,10 +47,12 @@ export function Schedule({ s, edit }: { s: FormState; edit: Edit }) {
   const errors = scheduleErrors(s.schedule);
   const names = aliasNames(s);
   const add = () => edit((d) => { const r: ScheduleRow = { expr: '', cmd: '', builder: null }; setBuilder(r, DEFAULT_BUILDER); d.schedule.push(r); });
+  const via = s.connectVia.trim();
   return (
     <Section id="schedule" title="Schedule"
       action={<Button size="sm" onClick={add}><Plus /><span>Add job</span></Button>}>
       <p class="st-hint">Jobs Phat runs on its own, such as checking for mail every hour. Changes take effect after a restart.</p>
+      {via && <p class="st-hint">Scheduled connects go through Pat at {via}, never directly; if Pat is down, the job is skipped.</p>}
       {s.schedule.length === 0 && <p class="st-empty">No scheduled jobs.</p>}
       <div class="st-rows">
         {s.schedule.map((r, i) => (
