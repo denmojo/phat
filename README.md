@@ -251,7 +251,7 @@ $ phat interactive
 > connect ardop:///LA3F?freq=3594
 ```
 
-`connect cms-z` assumes the alias from Winlink CMS access above. A `connect` from the command line always runs in Phat, never through Pat, so it reaches the test server and peer stations, while the production CMS and the radio gateways refuse it. `phat help` lists the commands.
+`connect cms-z` assumes the alias from Winlink CMS access above. A `connect` typed at the prompt always runs in Phat, never through Pat, so it reaches the test server and peer stations, while the production CMS and the radio gateways refuse it. Scheduled jobs run here too, and with Connect through Pat set, a scheduled connect goes through Pat as it does under `phat http`. `phat help` lists the commands.
 
 ## Gzip experiment
 

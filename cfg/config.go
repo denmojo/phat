@@ -77,8 +77,10 @@ type Config struct {
 	// Use ":8081" to listen on any device, port 8081.
 	HTTPAddr string `json:"http_addr"`
 
-	// Address of a running Pat to hand web connects to, sharing this
-	// mailbox. Empty means Phat connects itself.
+	// Address of a running Pat to hand connects to, sharing this mailbox.
+	// The Connect dialog offers it per connect; scheduled connects always
+	// use it, and are skipped while Pat can't be reached. Empty means Phat
+	// connects itself.
 	//
 	// Example: "http://localhost:8080"
 	ConnectVia string `json:"connect_via,omitempty"`
@@ -130,7 +132,8 @@ type Config struct {
 	// See PredictionConfig.
 	Prediction PredictionConfig `json:"prediction,omitzero"`
 
-	// Command schedule (cron-like syntax).
+	// Command schedule (cron-like syntax). With ConnectVia set, a scheduled
+	// connect goes through Pat.
 	//
 	// Examples:
 	//   # Connect to telnet once every hour
