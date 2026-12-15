@@ -102,3 +102,35 @@ func TestReleaseNoticeKeepsCommentsInsideCodeFences(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestReleaseNoticeControls(t *testing.T) {
+	const text = "العربية עברית Кириллица 中文 👩‍💻"
+	exact := strings.Repeat("é", NoticeLimit)
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"a\u202ab", "ab"},
+		{"a\u202bb", "ab"},
+		{"a\u202cb", "ab"},
+		{"a\u202db", "ab"},
+		{"a\u202eb", "ab"},
+		{"a\u2066b", "ab"},
+		{"a\u2067b", "ab"},
+		{"a\u2068b", "ab"},
+		{"a\u2069b", "ab"},
+		{"a\u200eb", "ab"},
+		{"a\u200fb", "ab"},
+		{"a\u061cb", "ab"},
+		{"a\x00\x01\x08\x0b\x0c\r\x1b\x1fb", "ab"},
+		{"a\x7fb", "ab"},
+		{"a\u0080\u0085\u009b\u009fb", "ab"},
+		{"a\n\tb", "a\n\tb"},
+		{text, text},
+		{"\u202e  abc  \x00", "abc"},
+		{"\u2066" + exact, exact},
+	} {
+		if got := releaseNotice("## Before you upgrade\n" + tc.in); got != tc.want {
+			t.Errorf("input %q: notice = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

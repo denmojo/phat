@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // ReleasesBaseURL is the GitHub API root that Phat's releases are read from.
@@ -34,9 +35,10 @@ const NoticeLimit = 1200
 var headingLine = regexp.MustCompile(`^ {0,3}#{1,6}(?:[ \t]+(.*?))?[ \t]*$`)
 
 // releaseNotice returns the text under the "Before you upgrade" heading of
-// a release body, up to the next heading or the end, trimmed and cut at
-// NoticeLimit characters. The text is returned as written: markdown list
-// markers and any HTML stay plain characters for the client to show as text.
+// a release body, up to the next heading or the end. It strips Unicode bidi
+// controls and C0, DEL and C1 controls except newline and tab before trimming
+// and cutting at NoticeLimit characters. Markdown list markers and any HTML
+// stay plain characters for the client to show as text.
 func releaseNotice(body string) string {
 	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
 	var out []string
@@ -59,7 +61,13 @@ func releaseNotice(body string) string {
 			out = append(out, line)
 		}
 	}
-	notice := strings.TrimSpace(strings.Join(out, "\n"))
+	notice := strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Bidi_Control, r) || (unicode.IsControl(r) && r != '\n' && r != '\t') {
+			return -1
+		}
+		return r
+	}, strings.Join(out, "\n"))
+	notice = strings.TrimSpace(notice)
 	if r := []rune(notice); len(r) > NoticeLimit {
 		notice = strings.TrimRight(string(r[:NoticeLimit]), " \t\n") + "…"
 	}
