@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -15,6 +16,21 @@ import (
 var ReleasesBaseURL = "https://api.github.com"
 
 const releasesRepo = "denmojo/phat"
+
+const releasesPage = "https://github.com/" + releasesRepo + "/releases"
+
+func releaseURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || !strings.HasPrefix(raw, releasesPage+"/") || strings.Contains(u.Path, "\\") {
+		return releasesPage
+	}
+	for _, part := range strings.Split(u.Path, "/") {
+		if part == "." || part == ".." {
+			return releasesPage
+		}
+	}
+	return raw
+}
 
 type LatestRelease struct {
 	Version    string `json:"version"`
@@ -105,5 +121,5 @@ func GetLatestVersion(ctx context.Context) (*LatestRelease, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&gh); err != nil {
 		return nil, fmt.Errorf("decoding response: %w", err)
 	}
-	return &LatestRelease{Version: strings.TrimPrefix(gh.TagName, "v"), ReleaseURL: gh.HTMLURL, Notice: releaseNotice(gh.Body)}, nil
+	return &LatestRelease{Version: strings.TrimPrefix(gh.TagName, "v"), ReleaseURL: releaseURL(gh.HTMLURL), Notice: releaseNotice(gh.Body)}, nil
 }

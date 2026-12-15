@@ -6,6 +6,21 @@ import * as api from './api';
 // notice is the release's "Before you upgrade" text, plain text to show as-is.
 export type Release = { version: string; release_url: string; notice?: string };
 
+const releasesPage = 'https://github.com/denmojo/phat/releases';
+
+export function releaseURL(raw: string): string {
+  if (typeof raw !== 'string' || !raw.startsWith(releasesPage + '/')) return releasesPage;
+  try {
+    const path = decodeURIComponent(raw.split(/[?#]/)[0] ?? '');
+    if (path.includes('\\') || path.split('/').some((part) => part === '.' || part === '..')) {
+      return releasesPage;
+    }
+    return new URL(raw).href.startsWith(releasesPage + '/') ? raw : releasesPage;
+  } catch {
+    return releasesPage;
+  }
+}
+
 const SNOOZE_MS = 72 * 60 * 60 * 1000;
 
 export async function checkNewVersion(): Promise<Release | null> {

@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { type Release, checkNewVersion, ignoreVersion, remindLater } from '../../lib/version';
+import { type Release, checkNewVersion, ignoreVersion, releaseURL, remindLater } from '../../lib/version';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
 import './VersionDialog.css';
@@ -17,6 +17,7 @@ export function offerNewVersion(): void {
 export function VersionDialog() {
   const r = versionOffer.value;
   if (!r) return null;
+  const url = releaseURL(r.release_url);
   return (
     <Dialog open title="A new version is available" onClose={dismiss}
       footer={(
@@ -24,7 +25,7 @@ export function VersionDialog() {
           <Button onClick={() => { ignoreVersion(r.version); dismiss(); }}>Ignore this version</Button>
           <span class="spacer" />
           <Button onClick={() => { remindLater(); dismiss(); }}>Remind me later</Button>
-          <Button variant="primary" onClick={() => { window.open(r.release_url, '_blank', 'noopener'); dismiss(); }}>Download</Button>
+          <Button variant="primary" onClick={() => { window.open(url, '_blank', 'noopener'); dismiss(); }}>Download</Button>
         </>
       )}>
       <div class="dialog-pad">
@@ -36,7 +37,7 @@ export function VersionDialog() {
             <div class="vd-notice-text">{r.notice}</div>
           </section>
         ) : null}
-        <p><a href={r.release_url} target="_blank" rel="noopener">View release details</a></p>
+        <p><a href={url} target="_blank" rel="noopener">View release details</a></p>
       </div>
     </Dialog>
   );

@@ -25,6 +25,22 @@ func serve(t *testing.T, status int, body string) {
 	t.Cleanup(func() { ReleasesBaseURL = old })
 }
 
+func TestReleaseURL(t *testing.T) {
+	const page = "https://github.com/denmojo/phat/releases"
+	for _, tc := range []struct{ raw, want string }{
+		{page + "/tag/v0.2.0", page + "/tag/v0.2.0"},
+		{"javascript:alert(1)", page},
+		{"https://example.invalid/denmojo/phat/releases/tag/v0.2.0", page},
+		{"http://github.com/denmojo/phat/releases/tag/v0.2.0", page},
+		{"https://github.com/denmojo/phat/releases-other/tag/v0.2.0", page},
+		{"https://github.com/denmojo/phat/releases/%2e%2e/issues", page},
+	} {
+		if got := releaseURL(tc.raw); got != tc.want {
+			t.Errorf("releaseURL(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
 func TestGetLatestVersionReadsGitHubRelease(t *testing.T) {
 	serve(t, http.StatusOK, `{"tag_name":"v0.2.0","html_url":"https://github.com/denmojo/phat/releases/tag/v0.2.0"}`)
 	r, err := GetLatestVersion(context.Background())
@@ -46,7 +62,7 @@ func TestGetLatestVersionWithNoReleases(t *testing.T) {
 
 func notice(t *testing.T, body string) string {
 	t.Helper()
-	b, _ := json.Marshal(map[string]string{"tag_name": "v0.2.0", "html_url": "https://example.invalid/r", "body": body})
+	b, _ := json.Marshal(map[string]string{"tag_name": "v0.2.0", "html_url": "https://github.com/denmojo/phat/releases/tag/v0.2.0", "body": body})
 	serve(t, http.StatusOK, string(b))
 	r, err := GetLatestVersion(context.Background())
 	if err != nil || r == nil {

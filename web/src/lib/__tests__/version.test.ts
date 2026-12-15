@@ -3,7 +3,7 @@ import * as api from '../api';
 import { checkNewVersion, ignoreVersion, remindLater } from '../version';
 
 const check = api.newReleaseCheck as unknown as ReturnType<typeof vi.fn>;
-const release = { version: '0.2.0', release_url: 'https://example.invalid/r/0.2.0' };
+const release = { version: '0.2.0', release_url: 'https://github.com/denmojo/phat/releases/tag/v0.2.0' };
 
 beforeEach(() => {
   vi.clearAllMocks();

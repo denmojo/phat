@@ -1,11 +1,11 @@
 vi.mock('../../../lib/api', async (orig) => ({
   ...(await orig<typeof import('../../../lib/api')>()),
-  newReleaseCheck: vi.fn(async () => ({ version: '0.2.0', release_url: 'https://example.invalid/releases/0.2.0' })),
+  newReleaseCheck: vi.fn(async () => ({ version: '0.2.0', release_url: 'https://github.com/denmojo/phat/releases/tag/v0.2.0' })),
 }));
 import { render, screen, fireEvent, waitFor } from '@testing-library/preact';
 import { VersionDialog, offerNewVersion, versionOffer } from '../VersionDialog';
 
-const r = { version: '0.2.0', release_url: 'https://example.invalid/releases/0.2.0' };
+const r = { version: '0.2.0', release_url: 'https://github.com/denmojo/phat/releases/tag/v0.2.0' };
 
 beforeEach(() => {
   localStorage.clear();
@@ -32,12 +32,22 @@ test('Remind me later snoozes and closes', () => {
   expect(versionOffer.value).toBeNull();
 });
 
-test('Download opens the release page', () => {
+const page = 'https://github.com/denmojo/phat/releases';
+test.each([
+  [r.release_url, r.release_url],
+  ['javascript:alert(1)', page],
+  ['https://example.invalid/denmojo/phat/releases/tag/v0.2.0', page],
+  ['http://github.com/denmojo/phat/releases/tag/v0.2.0', page],
+  ['https://github.com/denmojo/phat/releases-other/tag/v0.2.0', page],
+  ['https://github.com/denmojo/phat/releases/%2e%2e/issues', page],
+])('checks %s for the link and Download', (release_url, expected) => {
+  versionOffer.value = { ...r, release_url };
   const open = vi.fn();
   vi.stubGlobal('open', open);
   render(<VersionDialog />);
+  expect(screen.getByRole('link')).toHaveAttribute('href', expected);
   fireEvent.click(screen.getByRole('button', { name: 'Download' }));
-  expect(open).toHaveBeenCalledWith(r.release_url, '_blank', 'noopener');
+  expect(open).toHaveBeenCalledWith(expected, '_blank', 'noopener');
   vi.unstubAllGlobals();
 });
 
