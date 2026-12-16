@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"sort"
 	"strconv"
@@ -67,7 +68,7 @@ func ListenAndServe(ctx context.Context, a *app.App, addr string) error {
 
 	srv := http.Server{
 		Addr:    addr,
-		Handler: handler,
+		Handler: checkHost(handler, a.Config().HTTPAllowedHosts),
 	}
 	errs := make(chan error, 1)
 	go func() {
@@ -84,6 +85,47 @@ func ListenAndServe(ctx context.Context, a *app.App, addr string) error {
 	case err := <-errs:
 		return err
 	}
+}
+
+// checkHost guards the whole HTTP service, including WebSocket upgrades,
+// against DNS rebinding. Never resolve a request's Host to decide access.
+func checkHost(next http.Handler, extra []string) http.Handler {
+	names := map[string]bool{"localhost": true}
+	if hostname, err := os.Hostname(); err == nil {
+		name := strings.ToLower(hostname)
+		bare, _, _ := strings.Cut(name, ".")
+		names[name], names[bare], names[bare+".local"] = true, true, true
+	}
+	for _, name := range extra {
+		names[strings.ToLower(name)] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !allowedHost(r.Host, names) {
+			http.Error(w, "Host not allowed. Check http_allowed_hosts.", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func allowedHost(host string, names map[string]bool) bool {
+	bracketed := strings.HasPrefix(host, "[")
+	if bracketed && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	} else if strings.Contains(host, ":") {
+		name, port, err := net.SplitHostPort(host)
+		if err != nil {
+			return false
+		}
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return false
+		}
+		host = name
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Is6() == bracketed
+	}
+	return !bracketed && host != "" && names[strings.ToLower(host)]
 }
 
 type Handler struct {

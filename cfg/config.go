@@ -77,6 +77,11 @@ type Config struct {
 	// Use ":8081" to listen on any device, port 8081.
 	HTTPAddr string `json:"http_addr"`
 
+	// Extra names the web UI accepts on any port, without port numbers.
+	// IP addresses, localhost and this computer's hostname with or without
+	// .local are always allowed. Only add names you trust.
+	HTTPAllowedHosts []string `json:"http_allowed_hosts"`
+
 	// Address of a running Pat to hand connects to, sharing this mailbox.
 	// The Connect dialog offers it per connect; scheduled connects always
 	// use it, and are skipped while Pat can't be reached. Empty means Phat
@@ -411,8 +416,9 @@ var DefaultConfig = Config{
 	ConnectAliases: map[string]string{
 		"telnet": "telnet://{mycall}:CMSTelnet@cms.winlink.org:8772/wl2k",
 	},
-	Listen:   []string{},
-	HTTPAddr: "localhost:8081",
+	Listen:           []string{},
+	HTTPAddr:         "localhost:8081",
+	HTTPAllowedHosts: []string{},
 	AX25: AX25Config{
 		Engine: DefaultAX25Engine(),
 		Beacon: BeaconConfig{
