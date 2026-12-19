@@ -6,6 +6,11 @@ notice or needs to act on. Longer notes for each version are on the
 [Pat](https://github.com/la5nta/pat); Pat's own history is in
 `debian/changelog`.
 
+## Unreleased
+
+- Added: the running version shows at the foot of the mailbox sidebar and
+  opens the About box.
+
 ## 0.1.10 (2026-12-14)
 
 - Fixed: with Connect through Pat (`connect_via`) set, a scheduled connect

@@ -4,6 +4,7 @@ vi.mock('../../../lib/api', async (orig) => ({
   folders: vi.fn(async () => []),
   labels: vi.fn(async () => []),
   deleteFolder: vi.fn(),
+  status: vi.fn(async () => ({ version: '0.1.8' })),
 }));
 import { waitFor } from '@testing-library/preact';
 import * as api from '../../../lib/api';
@@ -102,4 +103,40 @@ test('Escape closes the label dialog', async () => {
 test('Drafts counts the drafts it holds', () => {
   render(<Sidebar />);
   expect(screen.getByRole('link', { name: /Drafts/ })).toHaveTextContent('1');
+});
+
+test('the version line under the tools is the one the server reports', async () => {
+  render(<Sidebar />);
+  const line = await screen.findByRole('button', { name: 'Phat 0.1.8' });
+  const tools = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+  expect(tools.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('no version line appears until the server has answered', async () => {
+  let answer: (v: unknown) => void = () => {};
+  vi.mocked(api.status).mockReturnValueOnce(new Promise((r) => { answer = r as (v: unknown) => void; }));
+  render(<Sidebar />);
+  expect(screen.queryByRole('button', { name: /^Phat \d/ })).toBeNull();
+  answer({ version: '0.1.8' });
+  expect(await screen.findByRole('button', { name: 'Phat 0.1.8' })).toBeInTheDocument();
+});
+
+test('a reconnect asks again, so an upgraded server is not shown under its old version', async () => {
+  store.wsUp.value = true;
+  render(<Sidebar />);
+  await screen.findByRole('button', { name: 'Phat 0.1.8' });
+  vi.mocked(api.status).mockResolvedValueOnce({ version: '0.1.9' } as Awaited<ReturnType<typeof api.status>>);
+  store.wsUp.value = false;
+  await waitFor(() => expect(api.status).toHaveBeenCalled());
+  vi.mocked(api.status).mockResolvedValueOnce({ version: '0.1.9' } as Awaited<ReturnType<typeof api.status>>);
+  store.wsUp.value = true;
+  expect(await screen.findByRole('button', { name: 'Phat 0.1.9' })).toBeInTheDocument();
+});
+
+test('the line opens the About box and closes the drawer', async () => {
+  store.drawerOpen.value = true;
+  render(<Sidebar />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Phat 0.1.8' }));
+  expect(screen.getByRole('dialog', { name: 'About Phat' })).toBeInTheDocument();
+  expect(store.drawerOpen.value).toBe(false);
 });

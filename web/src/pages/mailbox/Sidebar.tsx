@@ -1,9 +1,10 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { LucideIcon } from 'lucide-preact';
 import {
   Archive, EllipsisVertical, FilePen, Folder, Inbox, MailCheck, MailPlus, MapPin, Pencil, Plus, RadioTower, ScrollText, Send, Settings, Star, Trash2, CircleQuestionMark,
 } from 'lucide-preact';
 import * as api from '../../lib/api';
+import { AboutDialog } from '../../ui/AboutDialog';
 import type { Label, View } from '../../lib/types';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
@@ -13,7 +14,7 @@ import { toast } from '../../ui/Toast';
 import { Tooltip } from '../../ui/Tooltip';
 import { FolderEditor, deleteFolderMessage } from './FolderEditor';
 import { LabelEditor } from './LabelEditor';
-import { drawerOpen, keysOpen, logOpen, positionOpen, folders, labels, mycall, refresh, refreshSidebar, setView, view } from './store';
+import { drawerOpen, keysOpen, logOpen, positionOpen, folders, labels, mycall, refresh, refreshSidebar, setView, view, wsUp } from './store';
 import { folderTitle } from './format';
 import { dropTarget, type DropKind } from './dnd';
 import { compose } from './Composer';
@@ -121,6 +122,30 @@ function DeleteLabel({ label, onClose }: { label: Label; onClose: () => void }) 
   );
 }
 
+// VersionLine names the running release at the foot of the sidebar and opens
+// the About box. It asks the server again whenever the connection drops or
+// returns, so a page left open over an upgrade does not keep the old number.
+function VersionLine() {
+  const [version, setVersion] = useState('');
+  const [about, setAbout] = useState(false);
+  const up = wsUp.value;
+
+  useEffect(() => {
+    let live = true;
+    api.status().then((s) => { if (live) setVersion(s?.version ?? ''); }).catch(() => { if (live) setVersion(''); });
+    return () => { live = false; };
+  }, [up]);
+
+  return (
+    <>
+      {version && (
+        <button type="button" class="side-version" onClick={() => { drawerOpen.value = false; setAbout(true); }}>Phat {version}</button>
+      )}
+      <AboutDialog open={about} onClose={() => setAbout(false)} />
+    </>
+  );
+}
+
 export function Sidebar() {
   const [editing, setEditing] = useState<Editing>(null);
   const done = () => setEditing(null);
@@ -190,6 +215,7 @@ export function Sidebar() {
           <CircleQuestionMark /><span>Keyboard shortcuts</span>
         </button>
       </nav>
+      <VersionLine />
 
       {editing?.kind === 'delete-folder' && <DeleteFolder name={editing.name} onClose={done} />}
       {editing?.kind === 'new-label' && <LabelEditor open onClose={done} />}

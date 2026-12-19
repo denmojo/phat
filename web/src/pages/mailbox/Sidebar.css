@@ -10,6 +10,9 @@
 .compose:hover { background: var(--accent-hover); }
 .side-nav { display: flex; flex-direction: column; gap: 1px; }
 .side-nav.foot { margin-top: auto; padding-top: var(--space-3); }
+.side-version { flex: none; align-self: flex-start; margin-top: var(--space-2); padding: var(--space-1) var(--space-3); border: 0; background: none;
+  font: inherit; font-size: var(--text-xs); color: var(--text-faint); border-radius: var(--radius); cursor: pointer; }
+.side-version:hover { color: var(--text); text-decoration: underline; }
 .side-item { display: flex; align-items: center; gap: var(--space-3); height: 32px; padding: 0 var(--space-3); border-radius: var(--radius);
   color: var(--text-muted); text-decoration: none; cursor: pointer; flex: none; }
 .side-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
